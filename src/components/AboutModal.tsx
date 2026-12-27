@@ -38,9 +38,7 @@ export function AboutModal({ open, onClose, onOpenFeedback }: Props) {
       maxWidth="max-w-xl"
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
-          <span className="text-[12px] text-muted">
-            Built by <span className="font-semibold text-ink">Moukthik</span>
-          </span>
+          <span className="text-[12px] text-muted">Built by mouktech</span>
           <div className="flex items-center gap-2">
             <button
               type="button"
