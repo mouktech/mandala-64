@@ -1,18 +1,19 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { Plus } from 'lucide-react'
 import type { CellRef } from '../types/grid'
-import { POS_TO_IDX } from '../hooks/useMandalaStore'
+import { slotToPillarIndex } from '../hooks/useMandalaStore'
 import { HabitTile, type TileController } from './HabitTile'
 
 interface Props {
   anchor: CellRef
   items: CellRef[]
+  /** True when viewing the Center Hub (always 3×3 symmetrical Mandala with Core Goal dead-center). */
+  isCenterHub: boolean
   /** Changing this key animates block transitions. */
   animKey: string
   /** Direction of travel used for the slide transition (-1..1 on each axis). */
   direction: { x: number; y: number }
   controller: TileController
-  /** Optional quick action shown on dashed empty slots when odd (5 or 7 items). */
   onAddSlot?: () => void
   addSlotLabel?: string
   className?: string
@@ -25,139 +26,103 @@ const variants = {
   exit: (d: { x: number; y: number }) => ({ opacity: 0, x: d.x * -44, y: d.y * -44, scale: 0.97 }),
 }
 
-/** Zoomed single-block editor that adapts cleanly to 1..8 surrounding items. */
+function QuietFocusTile() {
+  return (
+    <div
+      aria-hidden
+      className="flex items-center justify-center rounded-[3.2cqw] border border-line/50 bg-surface/45"
+    >
+      <span className="h-1.5 w-1.5 rounded-full bg-block/30" />
+    </div>
+  )
+}
+
+/** Zoomed single-block editor preserving symmetrical 3×3 Center Hub and 2×2 / 2×3 / 3×3 Pillar mini-blocks. */
 export function MandalaFocusView({
   anchor,
   items,
+  isCenterHub,
   animKey,
   direction,
   controller,
   onAddSlot,
-  addSlotLabel = 'Add slot',
+  addSlotLabel = 'Add Pillar',
   className = '',
   style,
 }: Props) {
   const n = items.length
 
   const renderGrid = () => {
-    // Classic 3×3 Harada block (7 or 8 items around center)
-    if (n >= 7) {
-      const slots: (CellRef | null)[] = Array.from({ length: 9 }, (_, pos) => {
-        if (pos === 4) return anchor
-        const idx = POS_TO_IDX[pos]
-        return items[idx] ?? null
-      })
+    // Center Hub OR 6–8 habit Pillar Block: true 3×3 symmetrical Harada layout with anchor dead-center
+    if (isCenterHub || n >= 6) {
       return (
         <div className="grid h-full w-full grid-cols-3 grid-rows-3 gap-[1.8cqw]" role="grid" aria-label="Focused block">
-          {slots.map((c, i) =>
-            c ? (
-              <HabitTile key={c.key} cell={c} size="lg" controller={controller} className="tile-card rounded-[3.2cqw]" />
-            ) : onAddSlot ? (
-              <button
-                key={`add-${i}`}
-                type="button"
-                onClick={onAddSlot}
-                className="flex flex-col items-center justify-center gap-1.5 rounded-[3.2cqw] border border-dashed border-line bg-cell/50 text-muted/70 transition hover:border-accent/60 hover:bg-accent/5 hover:text-accent"
-              >
-                <Plus className="h-5 w-5" />
-                <span className="text-[12px] font-semibold">{addSlotLabel}</span>
-              </button>
-            ) : (
-              <div key={`blank-${i}`} className="rounded-[3.2cqw] border border-dashed border-line/50 bg-cell/30" />
-            ),
-          )}
+          {Array.from({ length: 9 }, (_, slot) => {
+            if (slot === 4) {
+              return (
+                <HabitTile
+                  key={anchor.key}
+                  cell={anchor}
+                  size="lg"
+                  controller={controller}
+                  className="tile-card rounded-[3.2cqw]"
+                />
+              )
+            }
+            const idx = slotToPillarIndex(n, slot)
+            if (idx !== -1) {
+              return (
+                <HabitTile
+                  key={items[idx].key}
+                  cell={items[idx]}
+                  size="lg"
+                  controller={controller}
+                  className="tile-card rounded-[3.2cqw]"
+                />
+              )
+            }
+            if (isCenterHub && onAddSlot) {
+              return (
+                <button
+                  key={`add-${slot}`}
+                  type="button"
+                  onClick={onAddSlot}
+                  title={addSlotLabel}
+                  aria-label={addSlotLabel}
+                  className="flex flex-col items-center justify-center gap-1 rounded-[3.2cqw] border border-dashed border-line/80 bg-surface/40 text-muted/55 transition hover:border-accent/60 hover:bg-accent/5 hover:text-accent"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span className="text-[11px] font-semibold">Add</span>
+                </button>
+              )
+            }
+            return <QuietFocusTile key={`quiet-${slot}`} />
+          })}
         </div>
       )
     }
 
-    // Exact 2×2 square for 3 items (1 anchor + 3 items)
-    if (n === 3) {
+    // 4–5 habits: balanced 2×3 square-ish mini-block (Pillar Title as equal-height anchor)
+    if (n >= 4) {
       return (
-        <div className="grid h-full w-full grid-cols-2 grid-rows-2 gap-[2.2cqw]" role="grid" aria-label="Focused block">
-          <HabitTile cell={anchor} size="lg" controller={controller} className="tile-card rounded-[3.6cqw]" />
-          {items.map((c) => (
-            <HabitTile key={c.key} cell={c} size="lg" controller={controller} className="tile-card rounded-[3.6cqw]" />
-          ))}
-        </div>
-      )
-    }
-
-    // 4 items: Anchor banner on top + 2×2 grid of 4 square-ish tiles
-    if (n === 4) {
-      return (
-        <div
-          className="grid h-full w-full grid-cols-2 gap-[2.2cqw]"
-          style={{ gridTemplateRows: '0.62fr 1fr 1fr' }}
-          role="grid"
-          aria-label="Focused block"
-        >
-          <HabitTile cell={anchor} size="lg" controller={controller} className="tile-card col-span-2 rounded-[3.4cqw]" />
-          {items.map((c) => (
-            <HabitTile key={c.key} cell={c} size="lg" controller={controller} className="tile-card rounded-[3.4cqw]" />
-          ))}
-        </div>
-      )
-    }
-
-    // 5 or 6 items: Anchor banner on top + 3×2 grid
-    if (n === 5 || n === 6) {
-      return (
-        <div
-          className="grid h-full w-full grid-cols-3 gap-[2cqw]"
-          style={{ gridTemplateRows: '0.62fr 1fr 1fr' }}
-          role="grid"
-          aria-label="Focused block"
-        >
-          <HabitTile cell={anchor} size="lg" controller={controller} className="tile-card col-span-3 rounded-[3.2cqw]" />
+        <div className="grid h-full w-full grid-cols-2 grid-rows-3 gap-[2cqw]" role="grid" aria-label="Focused block">
+          <HabitTile cell={anchor} size="lg" controller={controller} className="tile-card rounded-[3.2cqw]" />
           {items.map((c) => (
             <HabitTile key={c.key} cell={c} size="lg" controller={controller} className="tile-card rounded-[3.2cqw]" />
           ))}
-          {n === 5 &&
-            (onAddSlot ? (
-              <button
-                type="button"
-                onClick={onAddSlot}
-                className="flex flex-col items-center justify-center gap-1 rounded-[3.2cqw] border border-dashed border-line bg-cell/50 text-muted/70 transition hover:border-accent/60 hover:bg-accent/5 hover:text-accent"
-              >
-                <Plus className="h-5 w-5" />
-                <span className="text-[11.5px] font-semibold">{addSlotLabel}</span>
-              </button>
-            ) : (
-              <div className="rounded-[3.2cqw] border border-dashed border-line/50 bg-cell/30" />
-            ))}
+          {n === 4 && <QuietFocusTile />}
         </div>
       )
     }
 
-    // 2 items: Anchor banner on top + 2 side-by-side tiles
-    if (n === 2) {
-      return (
-        <div
-          className="grid h-full w-full grid-cols-2 gap-[2.4cqw]"
-          style={{ gridTemplateRows: '0.72fr 1fr' }}
-          role="grid"
-          aria-label="Focused block"
-        >
-          <HabitTile cell={anchor} size="lg" controller={controller} className="tile-card col-span-2 rounded-[3.6cqw]" />
-          {items.map((c) => (
-            <HabitTile key={c.key} cell={c} size="lg" controller={controller} className="tile-card rounded-[3.6cqw]" />
-          ))}
-        </div>
-      )
-    }
-
-    // 1 item: Anchor + single item
+    // 2–3 habits: balanced 2×2 square mini-block
     return (
-      <div
-        className="grid h-full w-full grid-cols-1 gap-[2.4cqw]"
-        style={{ gridTemplateRows: '0.72fr 1fr' }}
-        role="grid"
-        aria-label="Focused block"
-      >
-        <HabitTile cell={anchor} size="lg" controller={controller} className="tile-card rounded-[3.6cqw]" />
+      <div className="grid h-full w-full grid-cols-2 grid-rows-2 gap-[2.2cqw]" role="grid" aria-label="Focused block">
+        <HabitTile cell={anchor} size="lg" controller={controller} className="tile-card rounded-[3.4cqw]" />
         {items.map((c) => (
-          <HabitTile key={c.key} cell={c} size="lg" controller={controller} className="tile-card rounded-[3.6cqw]" />
+          <HabitTile key={c.key} cell={c} size="lg" controller={controller} className="tile-card rounded-[3.4cqw]" />
         ))}
+        {n === 2 && <QuietFocusTile />}
       </div>
     )
   }

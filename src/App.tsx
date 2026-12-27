@@ -4,6 +4,7 @@ import { ArrowLeft, Grid3x3, Minus, Plus, Sparkles } from 'lucide-react'
 import type { CellRef, ThemeId, ViewMode } from './types/grid'
 import { getSuggestions } from './data/suggestions'
 import {
+  blockIdToVisualSlot,
   cellFromKey,
   filledCount,
   focusCount,
@@ -25,6 +26,7 @@ import { TemplateModal } from './components/TemplateModal'
 import { FillWithAIModal } from './components/FillWithAIModal'
 import { ExportStudioModal } from './components/ExportStudioModal'
 import { FeedbackModal } from './components/FeedbackModal'
+import { AboutModal } from './components/AboutModal'
 import type { TileController } from './components/HabitTile'
 
 const THEME_META: Record<ThemeId, string> = {
@@ -48,6 +50,7 @@ export default function App() {
   const [templateOpen, setTemplateOpen] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
+  const [aboutOpen, setAboutOpen] = useState(false)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
 
   const [toast, setToast] = useState<string | null>(null)
@@ -90,14 +93,16 @@ export default function App() {
 
   const jumpToBlock = useCallback(
     (next: number) => {
+      const fromSlot = blockIdToVisualSlot(active.activePillarCount, safeActiveBlock)
+      const toSlot = blockIdToVisualSlot(active.activePillarCount, next)
       setDirection({
-        x: Math.sign((next % 3) - (safeActiveBlock % 3)),
-        y: Math.sign(Math.floor(next / 3) - Math.floor(safeActiveBlock / 3)),
+        x: Math.sign((toSlot % 3) - (fromSlot % 3)),
+        y: Math.sign(Math.floor(toSlot / 3) - Math.floor(fromSlot / 3)),
       })
       setActiveBlock(next)
       setEditingKey(null)
     },
-    [safeActiveBlock],
+    [active.activePillarCount, safeActiveBlock],
   )
 
   const zoomBlock = useCallback((block: number) => {
@@ -280,6 +285,7 @@ export default function App() {
         onNewGrid={() => setTemplateOpen(true)}
         onOpenAI={() => setAiOpen(true)}
         onOpenExport={() => setExportOpen(true)}
+        onOpenAbout={() => setAboutOpen(true)}
         onOpenFeedback={() => setFeedbackOpen(true)}
         onToast={showToast}
       />
@@ -314,7 +320,10 @@ export default function App() {
                 onAddPillar={handleAddPillar}
               />
 
-              <div className="flex w-full max-w-[min(88vw,960px)] flex-wrap items-center justify-between gap-2 text-[12px] text-muted">
+              <div
+                className="flex w-full flex-wrap items-center justify-between gap-2 text-[12px] text-muted"
+                style={{ maxWidth: isDesktop ? 'min(78vh, 80vw)' : 'min(calc(100vw - 24px), 640px)' }}
+              >
                 {pillarControls}
                 <div className="flex items-center gap-3">
                   {isDesktop && (
@@ -379,6 +388,7 @@ export default function App() {
                 <MandalaFocusView
                   anchor={focusBlockContent.anchor}
                   items={focusBlockContent.items}
+                  isCenterHub={safeActiveBlock === 4}
                   animKey={`${active.id}-${safeActiveBlock}-${active.activePillarCount}-${active.habitsPerPillar}`}
                   direction={direction}
                   controller={controller}
@@ -463,6 +473,12 @@ export default function App() {
       />
 
       <ExportStudioModal open={exportOpen} onClose={() => setExportOpen(false)} grid={active} />
+
+      <AboutModal
+        open={aboutOpen}
+        onClose={() => setAboutOpen(false)}
+        onOpenFeedback={() => setFeedbackOpen(true)}
+      />
 
       <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} onToast={showToast} />
 

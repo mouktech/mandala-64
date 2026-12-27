@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { Plus } from 'lucide-react'
 import type { MandalaGrid } from '../types/grid'
-import { blockFilled, IDX_TO_POS, POS_TO_IDX } from '../hooks/useMandalaStore'
+import { blockFilled, IDX_TO_POS, slotToPillarIndex } from '../hooks/useMandalaStore'
 
 interface Props {
   grid: MandalaGrid
@@ -11,32 +11,27 @@ interface Props {
   size?: 'md' | 'lg'
 }
 
-/** Interactive block navigator that adapts cleanly to 1..8 active pillars with fill-progress dots. */
+/** Symmetrical 3×3 block navigator mirroring the exact outer Mandala geometry for all pillar counts (1..8). */
 export function MiniMap({ grid, activeBlock, onSelect, onAddPillar, size = 'md' }: Props) {
   const P = grid.activePillarCount
   const cell = size === 'lg' ? 'h-12 w-12' : 'h-10 w-10'
 
-  const renderTile = (b: number) => {
-    const filled = blockFilled(grid, b)
+  const renderTile = (blockId: number, label: string, isCenter: boolean) => {
+    const filled = blockFilled(grid, blockId)
     const total = Math.max(1, filled.length)
     const count = filled.filter(Boolean).length
-    const isActive = b === activeBlock
-    const isCenter = b === 4
-    const pIdx = POS_TO_IDX[b]
-    const name = isCenter ? 'Core goal' : grid.pillars[pIdx]?.title || `Pillar ${pIdx + 1}`
-
-    // Pick dot grid columns based on how many cells live inside this block
+    const isActive = blockId === activeBlock
     const dotCols = total <= 4 ? 'grid-cols-2' : 'grid-cols-3'
 
     return (
       <button
-        key={b}
+        key={`map-${blockId}`}
         type="button"
         role="tab"
         aria-selected={isActive}
-        aria-label={`${name} — ${count} of ${total} filled`}
-        title={name}
-        onClick={() => onSelect(b)}
+        aria-label={`${label} — ${count} of ${total} filled`}
+        title={label}
+        onClick={() => onSelect(blockId)}
         className={`relative grid ${cell} place-items-center rounded-lg border transition-colors duration-200 ${
           isActive ? 'border-transparent bg-accent/10' : 'border-line bg-cell hover:border-block/70'
         }`}
@@ -71,51 +66,31 @@ export function MiniMap({ grid, activeBlock, onSelect, onAddPillar, size = 'md' 
     )
   }
 
-  // Classic 3×3 map for 7 or 8 pillars
-  if (P >= 7) {
-    return (
-      <div className="grid grid-cols-3 gap-1.5" role="tablist" aria-label="Block navigator">
-        {Array.from({ length: 9 }, (_, b) => {
-          if (b === 4) return renderTile(4)
-          const pIdx = POS_TO_IDX[b]
-          if (pIdx < P) return renderTile(b)
-          return onAddPillar ? (
-            <button
-              key={`add-${b}`}
-              type="button"
-              onClick={onAddPillar}
-              title="Add Pillar 8"
-              aria-label="Add Pillar 8"
-              className={`grid ${cell} place-items-center rounded-lg border border-dashed border-line bg-cell/40 text-muted/60 transition hover:border-accent/60 hover:text-accent`}
-            >
-              <Plus className="h-3.5 w-3.5" />
-            </button>
-          ) : (
-            <span key={`empty-${b}`} className={`block ${cell}`} />
-          )
-        })}
-      </div>
-    )
-  }
-
-  // Compact adaptive map for 1..6 pillars: Center Hub + active pillars (+ subtle add button if < 8)
-  const blocks = [4, ...Array.from({ length: P }, (_, p) => IDX_TO_POS[p])]
-  const cols = blocks.length <= 4 ? 'grid-cols-2' : 'grid-cols-3'
-
   return (
-    <div className={`grid ${cols} gap-1.5`} role="tablist" aria-label="Block navigator">
-      {blocks.map((b) => renderTile(b))}
-      {onAddPillar && P < 8 && (blocks.length === 2 || blocks.length === 5 || blocks.length === 7) && (
-        <button
-          type="button"
-          onClick={onAddPillar}
-          title={`Add Pillar ${P + 1}`}
-          aria-label={`Add Pillar ${P + 1}`}
-          className={`grid ${cell} place-items-center rounded-lg border border-dashed border-line bg-cell/40 text-muted/60 transition hover:border-accent/60 hover:text-accent`}
-        >
-          <Plus className="h-3.5 w-3.5" />
-        </button>
-      )}
+    <div className="grid grid-cols-3 gap-1.5" role="tablist" aria-label="Block navigator">
+      {Array.from({ length: 9 }, (_, slot) => {
+        if (slot === 4) return renderTile(4, 'Core goal', true)
+        const pIdx = slotToPillarIndex(P, slot)
+        if (pIdx !== -1) {
+          const blockId = IDX_TO_POS[pIdx]
+          const label = grid.pillars[pIdx]?.title || `Pillar ${pIdx + 1}`
+          return renderTile(blockId, label, false)
+        }
+        return onAddPillar ? (
+          <button
+            key={`map-add-${slot}`}
+            type="button"
+            onClick={onAddPillar}
+            title={`Add Pillar ${P + 1}`}
+            aria-label={`Add Pillar ${P + 1}`}
+            className={`grid ${cell} place-items-center rounded-lg border border-dashed border-line/70 bg-surface/40 text-muted/45 transition hover:border-accent/60 hover:text-accent`}
+          >
+            <Plus className="h-3 w-3" />
+          </button>
+        ) : (
+          <span key={`map-empty-${slot}`} className={`block ${cell} rounded-lg bg-surface/30`} />
+        )
+      })}
     </div>
   )
 }

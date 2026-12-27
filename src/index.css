@@ -187,17 +187,17 @@
   .t9.tile-center {
     font-size: clamp(6px, 1.52cqw, 18.5px);
   }
-  /* Compact overview (Lite 3×3, Balanced 4×4, Focused 6×4) typography */
+  /* Roomier typography for 2×2 and 2×3 mini-blocks inside the 3×3 Mandala macro-grid */
   .t6 {
-    font-size: clamp(9.5px, 2.05cqw, 15.5px);
-    padding: 1.1cqw;
+    font-size: clamp(6.5px, 1.55cqw, 15px);
+    padding: 0.7cqw;
     font-weight: 540;
   }
   .t6.tile-pillar {
-    font-size: clamp(10px, 2.2cqw, 16.5px);
+    font-size: clamp(6.8px, 1.65cqw, 16px);
   }
   .t6.tile-center {
-    font-size: clamp(11px, 2.55cqw, 20px);
+    font-size: clamp(7.2px, 1.8cqw, 18.5px);
   }
   /* 3×3 focus typography */
   .t3 {

@@ -13,6 +13,35 @@ export const POS_TO_IDX = [0, 1, 2, 3, -1, 4, 5, 6, 7] as const
 /** Inverse of POS_TO_IDX: pillar / habit index (0..7) → 3×3 position. */
 export const IDX_TO_POS = [0, 1, 2, 3, 5, 6, 7, 8] as const
 
+/**
+ * Symmetrical 3×3 visual placement for active pillar / habit counts 1..8 around center slot 4.
+ * Every count preserves true Mandala symmetry with the Center Goal dead-center at (row 1, col 1).
+ */
+export const PILLAR_SLOT_MAPS: Record<number, readonly number[]> = {
+  1: [1],
+  2: [3, 5],
+  3: [1, 6, 8], // Balanced triangle (Top, Bottom-Left, Bottom-Right)
+  4: [1, 3, 5, 7], // Compass / Plus (Top, Left, Right, Bottom)
+  5: [0, 1, 2, 6, 8], // Top row + Bottom corners
+  6: [0, 1, 2, 6, 7, 8], // Top row (3) + Bottom row (3); Left & Right flank center
+  7: [0, 1, 2, 3, 5, 6, 7], // 7 outer slots + Bottom-Right (8)
+  8: [0, 1, 2, 3, 5, 6, 7, 8], // Classic full 8 outer slots
+}
+
+/** Returns which pillar index (0..count-1) occupies visual 3×3 slot `slot`, or -1 if unused. */
+export function slotToPillarIndex(count: number, slot: number): number {
+  const slots = PILLAR_SLOT_MAPS[clampPillars(count)] ?? PILLAR_SLOT_MAPS[8]
+  return slots.indexOf(slot)
+}
+
+/** Maps a logical blockId (4 = Center Hub, IDX_TO_POS[p] = Pillar p) to its visual 3×3 slot (0..8). */
+export function blockIdToVisualSlot(count: number, blockId: number): number {
+  if (blockId === 4) return 4
+  const p = POS_TO_IDX[blockId]
+  const slots = PILLAR_SLOT_MAPS[clampPillars(count)] ?? PILLAR_SLOT_MAPS[8]
+  return p >= 0 && p < slots.length ? slots[p] : 4
+}
+
 export const clampPillars = (n: number) => Math.max(1, Math.min(8, Math.round(n)))
 export const clampHabits = (n: number) => Math.max(2, Math.min(8, Math.round(n)))
 

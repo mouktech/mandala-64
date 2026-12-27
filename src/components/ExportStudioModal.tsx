@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, Download, FileText, Image as ImageIcon, Loader2, Monitor, Printer, Smartphone } from 'lucide-react'
+import { Check, Download, FileText, Image as ImageIcon, Loader2, Monitor, Printer, RefreshCw, Smartphone } from 'lucide-react'
 import { THEME_OPTIONS, type ExportFormat, type MandalaGrid, type ThemeId } from '../types/grid'
+import { CURATED_QUOTES, type EmptySlotFill } from '../data/quotes'
 import { EXPORT_SPECS, exportDesktopWallpaper, exportPhoneWallpaper, printA4Pdf } from '../utils/exportCanvas'
 import { ExportCanvasFrame, OffscreenFrame, PrintFrame, type ExportOptions } from './ExportCanvasFrame'
 import { ModalShell } from './ModalShell'
@@ -18,12 +19,32 @@ const FORMATS: { id: ExportFormat; label: string; short: string; icon: typeof Sm
   { id: 'pdf', label: 'Printable A4 PDF', short: 'A4 PDF', icon: FileText },
 ]
 
+const EMPTY_FILL_MODES: { id: EmptySlotFill; label: string }[] = [
+  { id: 'quote', label: 'Quote' },
+  { id: 'note', label: 'Personal Note' },
+  { id: 'pattern', label: 'Clean Pattern' },
+]
+
 const defaultYear = () => {
   const d = new Date()
   return String(d.getMonth() >= 9 ? d.getFullYear() + 1 : d.getFullYear())
 }
 
-function Toggle({ id, checked, onChange, label, hint, disabled }: { id: string; checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; disabled?: boolean }) {
+function Toggle({
+  id,
+  checked,
+  onChange,
+  label,
+  hint,
+  disabled,
+}: {
+  id: string
+  checked: boolean
+  onChange: (v: boolean) => void
+  label: string
+  hint?: string
+  disabled?: boolean
+}) {
   return (
     <label htmlFor={id} className={`flex cursor-pointer items-center justify-between gap-3 py-2 ${disabled ? 'pointer-events-none opacity-40' : ''}`}>
       <span className="min-w-0">
@@ -49,36 +70,47 @@ function Toggle({ id, checked, onChange, label, hint, disabled }: { id: string; 
 }
 
 export function ExportStudioModal({ open, onClose, grid }: Props) {
+  const [prevOpen, setPrevOpen] = useState(open)
   const [format, setFormat] = useState<ExportFormat>('phone')
-  const [themeOverride, setThemeOverride] = useState<ThemeId | null>(null)
+  const [theme, setTheme] = useState<ThemeId>(grid.theme)
   const [keepHighlights, setKeepHighlights] = useState(true)
   const [dimOthers, setDimOthers] = useState(false)
   const [showSubtitle, setShowSubtitle] = useState(true)
   const [subtitle, setSubtitle] = useState(defaultYear())
+  const [emptySlotFill, setEmptySlotFill] = useState<EmptySlotFill>('quote')
+  const [quoteIndex, setQuoteIndex] = useState(0)
+  const [customNote, setCustomNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const exportRef = useRef<HTMLDivElement>(null)
 
-  const theme: ThemeId = themeOverride ?? (format === 'pdf' && grid.theme === 'obsidian' ? 'paper' : grid.theme)
-  const setTheme = (t: ThemeId) => setThemeOverride(t)
-
-  const handleClose = () => {
-    setThemeOverride(null)
-    setDone(null)
-    setError(null)
-    onClose()
+  if (prevOpen !== open) {
+    setPrevOpen(open)
+    if (open) {
+      setTheme(format === 'pdf' && grid.theme === 'obsidian' ? 'paper' : grid.theme)
+      setDone(null)
+      setError(null)
+    }
   }
 
   const pickFormat = (f: ExportFormat) => {
     setFormat(f)
     setDone(null)
-    // PDFs default to ink-friendly themes.
-    if (f === 'pdf' && theme === 'obsidian') setThemeOverride('paper')
+    if (f === 'pdf' && theme === 'obsidian') setTheme('paper')
   }
 
-  const opts: ExportOptions = { theme, keepHighlights, dimOthers, subtitle: showSubtitle && subtitle.trim() ? subtitle.trim() : null }
+  const opts: ExportOptions = {
+    theme,
+    keepHighlights,
+    dimOthers,
+    subtitle: showSubtitle && subtitle.trim() ? subtitle.trim() : null,
+    emptySlotFill,
+    quoteIndex,
+    customNote,
+  }
   const spec = EXPORT_SPECS[format]
+  const hasUnusedSlots = grid.activePillarCount < 8
 
   /* ── scaled live preview ── */
   const boxRef = useRef<HTMLDivElement>(null)
@@ -118,7 +150,7 @@ export function ExportStudioModal({ open, onClose, grid }: Props) {
     <>
       <ModalShell
         open={open}
-        onClose={handleClose}
+        onClose={onClose}
         id="export-studio"
         icon={<ImageIcon className="h-4 w-4" />}
         title="Export Studio"
@@ -148,12 +180,12 @@ export function ExportStudioModal({ open, onClose, grid }: Props) {
           </>
         }
       >
-        <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
+        <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
           {/* Preview */}
           <div className="order-2 lg:order-1">
             <div
               ref={boxRef}
-              className="relative flex h-[340px] items-center justify-center overflow-hidden rounded-xl border border-line bg-surface sm:h-[440px]"
+              className="relative flex h-[340px] items-center justify-center overflow-hidden rounded-xl border border-line bg-surface sm:h-[460px]"
             >
               <div
                 className="overflow-hidden rounded-[6px] shadow-[0_20px_50px_-20px_rgb(0_0_0/0.55),0_0_0_1px_rgb(var(--line))]"
@@ -172,7 +204,7 @@ export function ExportStudioModal({ open, onClose, grid }: Props) {
           </div>
 
           {/* Controls */}
-          <div className="order-1 space-y-5 lg:order-2">
+          <div className="order-1 space-y-4 lg:order-2">
             <div>
               <p className="label-xs mb-2">Format</p>
               <div className="grid grid-cols-3 gap-1.5 lg:grid-cols-1" role="tablist">
@@ -226,6 +258,66 @@ export function ExportStudioModal({ open, onClose, grid }: Props) {
                 ))}
               </div>
             </div>
+
+            {/* Empty Slot Fill (Quote / Personal Note / Pattern) */}
+            {hasUnusedSlots && (
+              <div className="rounded-xl border border-line bg-cell p-3">
+                <p className="label-xs mb-2">Empty Slot Fill</p>
+                <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label="Empty slot fill">
+                  {EMPTY_FILL_MODES.map((m) => {
+                    const active = emptySlotFill === m.id
+                    return (
+                      <button
+                        key={m.id}
+                        id={`export-fill-${m.id}`}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setEmptySlotFill(m.id)}
+                        className={`rounded-lg border px-2 py-1.5 text-[11.5px] font-semibold transition ${
+                          active
+                            ? 'border-accent/60 bg-accent/10 text-accent'
+                            : 'border-line bg-surface/60 text-muted hover:border-block/60 hover:text-ink'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {emptySlotFill === 'quote' && (
+                  <div className="mt-2.5 flex items-start gap-2 rounded-lg border border-line bg-surface/60 p-2.5">
+                    <p className="min-w-0 flex-1 font-display text-[14.5px] italic leading-snug text-ink">
+                      “{CURATED_QUOTES[quoteIndex % CURATED_QUOTES.length]}”
+                    </p>
+                    <button
+                      type="button"
+                      id="export-next-quote"
+                      onClick={() => setQuoteIndex((i) => (i + 1) % CURATED_QUOTES.length)}
+                      title="Next quote"
+                      aria-label="Next quote"
+                      className="btn btn-outline h-7 shrink-0 gap-1 px-2 text-[11px]"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      {quoteIndex + 1}/{CURATED_QUOTES.length}
+                    </button>
+                  </div>
+                )}
+
+                {emptySlotFill === 'note' && (
+                  <textarea
+                    id="export-custom-note"
+                    value={customNote}
+                    onChange={(e) => setCustomNote(e.target.value)}
+                    rows={2}
+                    maxLength={120}
+                    placeholder="Write a personal mantra or reflection…"
+                    className="field mt-2.5 resize-none py-2 text-[12.5px]"
+                  />
+                )}
+              </div>
+            )}
 
             <div className="divide-y divide-line rounded-xl border border-line bg-cell px-3.5">
               <Toggle id="export-keep-focus" checked={keepHighlights} onChange={setKeepHighlights} label="Keep Focus Highlights" hint="Starred habits keep their accent glow" />

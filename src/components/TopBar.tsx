@@ -9,6 +9,7 @@ import {
   EyeOff,
   Grid2x2,
   Grid3x3,
+  Info,
   MessageSquare,
   Minus,
   Pencil,
@@ -35,6 +36,7 @@ interface Props {
   onNewGrid: () => void
   onOpenAI: () => void
   onOpenExport: () => void
+  onOpenAbout: () => void
   onOpenFeedback: () => void
   onToast: (msg: string) => void
 }
@@ -458,6 +460,7 @@ export function TopBar(props: Props) {
     focusCount,
     onOpenAI,
     onOpenExport,
+    onOpenAbout,
     onOpenFeedback,
   } = props
   const isClassic = store.active.activePillarCount === 8 && store.active.habitsPerPillar === 8
@@ -481,23 +484,34 @@ export function TopBar(props: Props) {
         </div>
 
         {/* Primary actions */}
-        <div className="order-3 flex shrink-0 items-center gap-1.5 lg:order-5">
+        <div className="order-3 flex shrink-0 items-center gap-1 sm:gap-1.5 lg:order-5">
+          <button
+            type="button"
+            id="about-btn"
+            onClick={onOpenAbout}
+            className="btn btn-ghost px-1.5 sm:px-2"
+            title="About Mandala 64"
+            aria-label="About"
+          >
+            <Info className="h-4 w-4" />
+            <span className="hidden 2xl:inline">About</span>
+          </button>
           <button
             type="button"
             id="feedback-btn"
             onClick={onOpenFeedback}
-            className="btn btn-ghost px-2"
+            className="btn btn-ghost px-1.5 sm:px-2"
             title="Share Feedback"
             aria-label="Feedback"
           >
             <MessageSquare className="h-4 w-4" />
             <span className="hidden 2xl:inline">Feedback</span>
           </button>
-          <button type="button" id="fill-ai-btn" onClick={onOpenAI} className="btn btn-outline px-2.5" title="Fill with AI">
+          <button type="button" id="fill-ai-btn" onClick={onOpenAI} className="btn btn-outline px-2 sm:px-2.5" title="Fill with AI">
             <Sparkles className="h-4 w-4 text-accent" />
             <span className="hidden xl:inline">Fill with AI</span>
           </button>
-          <button type="button" id="export-btn" onClick={onOpenExport} className="btn btn-accent px-3">
+          <button type="button" id="export-btn" onClick={onOpenExport} className="btn btn-accent px-2.5 sm:px-3">
             <Share className="h-4 w-4" />
             <span className="hidden xs:inline">Export</span>
           </button>

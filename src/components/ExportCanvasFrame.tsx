@@ -1,13 +1,13 @@
 import { useEffect, useState, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import type { CellRef, ExportFormat, MandalaGrid, ThemeId } from '../types/grid'
+import { CURATED_QUOTES, type EmptySlotFill } from '../data/quotes'
 import {
   filledCount,
   focusCount,
-  getBlockCells,
   getCenterHubCells,
   getPillarBlockCells,
-  POS_TO_IDX,
+  slotToPillarIndex,
 } from '../hooks/useMandalaStore'
 import { EXPORT_SPECS } from '../utils/exportCanvas'
 
@@ -16,6 +16,9 @@ export interface ExportOptions {
   keepHighlights: boolean
   dimOthers: boolean
   subtitle: string | null
+  emptySlotFill: EmptySlotFill
+  quoteIndex: number
+  customNote: string
 }
 
 interface FrameProps extends ExportOptions {
@@ -24,20 +27,33 @@ interface FrameProps extends ExportOptions {
   ref?: Ref<HTMLDivElement>
 }
 
-/* ───────────── Pixel-exact export tile & sub-block renderers ───────────── */
+/* ───────────── Pixel-exact export tiles ───────────── */
+
+function ExportQuietCell() {
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: 'rgb(var(--surface))',
+      }}
+    >
+      <span style={{ width: 4, height: 4, borderRadius: 99, background: 'rgb(var(--block) / 0.25)' }} />
+    </div>
+  )
+}
 
 function ExportTile({
   cell,
   fontSize,
   pad,
   opts,
-  style,
 }: {
   cell: CellRef
   fontSize: number
   pad: number
   opts: ExportOptions
-  style?: React.CSSProperties
 }) {
   const focus = opts.keepHighlights && cell.isFocus
   const dim = opts.keepHighlights && opts.dimOthers && cell.kind === 'habit' && !cell.isFocus
@@ -55,12 +71,15 @@ function ExportTile({
         padding: pad,
         opacity: dim ? 0.3 : 1,
         fontWeight: cell.kind === 'habit' ? (focus ? 700 : 560) : cell.kind === 'pillar' ? 720 : 780,
-        ...style,
       }}
     >
-      <span className="tile-text" style={!display ? { opacity: 0.35 } : undefined}>
-        {display || cell.placeholder}
-      </span>
+      {display ? (
+        <span className="tile-text">{display}</span>
+      ) : cell.kind !== 'habit' ? (
+        <span className="tile-text" style={{ opacity: 0.45 }}>
+          {cell.placeholder}
+        </span>
+      ) : null}
       {focus && (
         <span
           style={{
@@ -79,238 +98,337 @@ function ExportTile({
   )
 }
 
-function ExportInnerBlock({
-  anchor,
-  items,
-  blockSize,
-  line,
-  opts,
-}: {
-  anchor: CellRef
-  items: CellRef[]
-  blockSize: number
-  line: number
-  opts: ExportOptions
-}) {
-  const n = items.length
-  const scale = n <= 3 ? 1.55 : n <= 4 ? 1.38 : n <= 6 ? 1.15 : 1
-  const habitFs = blockSize * 0.043 * scale
-  const anchorFs = blockSize * (anchor.kind === 'center' ? 0.052 : 0.046) * scale
-  const pad = blockSize * 0.022 * Math.min(scale, 1.35)
+/* ───────────── Tasteful unused outer slots (never "+ Add Pillar" in export/print) ───────────── */
 
-  // Classic 3×3 Harada inner block
-  if (n >= 7) {
-    return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gridTemplateRows: 'repeat(3, 1fr)', gap: line, background: 'rgb(var(--line))', minWidth: 0, minHeight: 0, width: '100%', height: '100%' }}>
-        {Array.from({ length: 9 }, (_, pos) => {
-          if (pos === 4) return <ExportTile key={anchor.key} cell={anchor} fontSize={anchorFs} pad={pad} opts={opts} />
-          const item = items[POS_TO_IDX[pos]]
-          if (!item) return <div key={`empty-${pos}`} style={{ background: 'rgb(var(--cell))', opacity: 0.4 }} />
-          return <ExportTile key={item.key} cell={item} fontSize={habitFs} pad={pad} opts={opts} />
-        })}
-      </div>
-    )
-  }
-
-  // Exact 2×2 square for 3 items
-  if (n === 3) {
-    return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gridTemplateRows: 'repeat(2, 1fr)', gap: line, background: 'rgb(var(--line))', minWidth: 0, minHeight: 0, width: '100%', height: '100%' }}>
-        <ExportTile cell={anchor} fontSize={anchorFs} pad={pad} opts={opts} />
-        {items.map((c) => (
-          <ExportTile key={c.key} cell={c} fontSize={habitFs} pad={pad} opts={opts} />
-        ))}
-      </div>
-    )
-  }
-
-  // 4 items: Header + 2×2
-  if (n === 4) {
-    return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gridTemplateRows: '0.66fr 1fr 1fr', gap: line, background: 'rgb(var(--line))', minWidth: 0, minHeight: 0, width: '100%', height: '100%' }}>
-        <ExportTile cell={anchor} fontSize={anchorFs} pad={pad} opts={opts} style={{ gridColumn: '1 / -1' }} />
-        {items.map((c) => (
-          <ExportTile key={c.key} cell={c} fontSize={habitFs} pad={pad} opts={opts} />
-        ))}
-      </div>
-    )
-  }
-
-  // 5 or 6 items: Header + 3×2
-  if (n === 5 || n === 6) {
-    return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gridTemplateRows: '0.68fr 1fr 1fr', gap: line, background: 'rgb(var(--line))', minWidth: 0, minHeight: 0, width: '100%', height: '100%' }}>
-        <ExportTile cell={anchor} fontSize={anchorFs} pad={pad} opts={opts} style={{ gridColumn: '1 / -1' }} />
-        {items.map((c) => (
-          <ExportTile key={c.key} cell={c} fontSize={habitFs} pad={pad} opts={opts} />
-        ))}
-        {n === 5 && <div style={{ background: 'rgb(var(--cell))', opacity: 0.4 }} />}
-      </div>
-    )
-  }
-
-  // 2 items: Header + 2×1
-  if (n === 2) {
-    return (
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gridTemplateRows: '0.72fr 1fr', gap: line, background: 'rgb(var(--line))', minWidth: 0, minHeight: 0, width: '100%', height: '100%' }}>
-        <ExportTile cell={anchor} fontSize={anchorFs} pad={pad} opts={opts} style={{ gridColumn: '1 / -1' }} />
-        {items.map((c) => (
-          <ExportTile key={c.key} cell={c} fontSize={habitFs} pad={pad} opts={opts} />
-        ))}
-      </div>
-    )
-  }
-
-  // 1 item: Header + 1×1
+function ExportPatternCard({ blockSize }: { blockSize: number }) {
+  const dot = Math.max(2.5, blockSize * 0.014)
+  const gap = Math.max(10, blockSize * 0.08)
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: '1fr', gridTemplateRows: '0.72fr 1fr', gap: line, background: 'rgb(var(--line))', minWidth: 0, minHeight: 0, width: '100%', height: '100%' }}>
-      <ExportTile cell={anchor} fontSize={anchorFs} pad={pad} opts={opts} />
-      {items.map((c) => (
-        <ExportTile key={c.key} cell={c} fontSize={habitFs} pad={pad} opts={opts} />
-      ))}
+    <div
+      style={{
+        width: '100%',
+        height: '100%',
+        background: 'rgb(var(--surface))',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap }}>
+        {Array.from({ length: 9 }, (_, i) => (
+          <span
+            key={i}
+            style={{
+              width: dot,
+              height: dot,
+              borderRadius: 99,
+              background: i === 4 ? 'rgb(var(--accent) / 0.45)' : 'rgb(var(--block) / 0.28)',
+            }}
+          />
+        ))}
+      </div>
     </div>
   )
 }
 
-export function ExportGrid({ grid, size, opts }: { grid: MandalaGrid; size: number; opts: ExportOptions }) {
-  const P = grid.activePillarCount
-  const H = grid.habitsPerPillar
-  const blockGap = Math.max(2, Math.round(size * 0.0042))
-  const line = Math.max(0.75, +(size * 0.0014).toFixed(2))
-  const radius = size * 0.012
-
-  // 1. Classic 3×3 outer Mandala (7 or 8 pillars)
-  if (P >= 7) {
-    const blockSize = (size - blockGap * 3) / 3
-    return (
-      <div
-        style={{
-          width: size,
-          height: size,
-          display: 'grid',
-          gridTemplateColumns: 'repeat(3, 1fr)',
-          gridTemplateRows: 'repeat(3, 1fr)',
-          gap: blockGap,
-          padding: blockGap * 0.5,
-          background: 'rgb(var(--block))',
-          borderRadius: radius,
-          overflow: 'hidden',
-        }}
-      >
-        {Array.from({ length: 9 }, (_, b) => {
-          if (b === 4) {
-            const { center, pillars } = getCenterHubCells(grid)
-            return P === 8 ? (
-              <div key={b} style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gridTemplateRows: 'repeat(3, 1fr)', gap: line, background: 'rgb(var(--line))' }}>
-                {getBlockCells(grid, 4).map((c) => (
-                  <ExportTile
-                    key={c.key}
-                    cell={c}
-                    fontSize={c.kind === 'center' ? size * 0.0175 : size * 0.0145}
-                    pad={size * 0.0065}
-                    opts={opts}
-                  />
-                ))}
-              </div>
-            ) : (
-              <ExportInnerBlock key={b} anchor={center} items={pillars} blockSize={blockSize} line={line} opts={opts} />
-            )
-          }
-          const pIdx = POS_TO_IDX[b]
-          if (pIdx >= P) return <div key={b} style={{ background: 'rgb(var(--cell))', opacity: 0.35 }} />
-          const { header, habits } = getPillarBlockCells(grid, pIdx)
-          return H === 8 ? (
-            <div key={b} style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gridTemplateRows: 'repeat(3, 1fr)', gap: line, background: 'rgb(var(--line))' }}>
-              {getBlockCells(grid, b).map((c) => (
-                <ExportTile
-                  key={c.key}
-                  cell={c}
-                  fontSize={c.kind === 'pillar' ? size * 0.0145 : size * 0.0138}
-                  pad={size * 0.0065}
-                  opts={opts}
-                />
-              ))}
-            </div>
-          ) : (
-            <ExportInnerBlock key={b} anchor={header} items={habits} blockSize={blockSize} line={line} opts={opts} />
-          )
-        })}
-      </div>
-    )
-  }
-
-  // 2. Exact 2×2 square Mandala for 3 pillars (Lite 3×3 = 4×4 square)
-  if (P === 3) {
-    const { center, pillars } = getCenterHubCells(grid)
-    const blockSize = (size - blockGap * 2) / 2
-    return (
-      <div
-        style={{
-          width: size,
-          height: size,
-          display: 'grid',
-          gridTemplateColumns: 'repeat(2, 1fr)',
-          gridTemplateRows: 'repeat(2, 1fr)',
-          gap: blockGap,
-          padding: blockGap * 0.5,
-          background: 'rgb(var(--block))',
-          borderRadius: radius,
-          overflow: 'hidden',
-        }}
-      >
-        <ExportInnerBlock anchor={center} items={pillars} blockSize={blockSize} line={line} opts={opts} />
-        {Array.from({ length: 3 }, (_, pIdx) => {
-          const { header, habits } = getPillarBlockCells(grid, pIdx)
-          return <ExportInnerBlock key={pIdx} anchor={header} items={habits} blockSize={blockSize} line={line} opts={opts} />
-        })}
-      </div>
-    )
-  }
-
-  // 3. Exact 3×2 Mandala for 5 pillars (Center Hub + 5 Pillar blocks = 6 cells)
-  if (P === 5) {
-    const { center, pillars } = getCenterHubCells(grid)
-    const width = size
-    const height = Math.round(size * 0.72)
-    const blockSize = (width - blockGap * 3) / 3
-    return (
-      <div
-        style={{
-          width,
-          height,
-          display: 'grid',
-          gridTemplateColumns: 'repeat(3, 1fr)',
-          gridTemplateRows: 'repeat(2, 1fr)',
-          gap: blockGap,
-          padding: blockGap * 0.5,
-          background: 'rgb(var(--block))',
-          borderRadius: radius,
-          overflow: 'hidden',
-        }}
-      >
-        <ExportInnerBlock anchor={center} items={pillars} blockSize={blockSize} line={line} opts={opts} />
-        {Array.from({ length: 5 }, (_, pIdx) => {
-          const { header, habits } = getPillarBlockCells(grid, pIdx)
-          return <ExportInnerBlock key={pIdx} anchor={header} items={habits} blockSize={blockSize} line={line} opts={opts} />
-        })}
-      </div>
-    )
-  }
-
-  // 4. Top Hub Strip + Balanced Pillar Grid for 1, 2, 4 (Balanced), and 6 (Focused)
-  const { center, pillars } = getCenterHubCells(grid)
-  const cols = P === 1 ? 1 : P === 6 ? 3 : 2
-  const rows = P <= 2 ? 1 : 2
-  const hubHeight = Math.round(size * (P === 6 ? 0.16 : 0.145))
-  const gridHeight = Math.round(size * (P <= 2 ? 0.56 : P === 6 ? 0.68 : 0.82))
-  const blockSize = (size - blockGap * (cols + 1)) / cols
-
+function ExportQuoteCard({ text, label, blockSize }: { text: string; label: string; blockSize: number }) {
+  const pad = Math.round(blockSize * 0.11)
+  const quoteFs = Math.max(11, blockSize * (text.length > 68 ? 0.074 : 0.088))
+  const eyebrowFs = Math.max(7.5, blockSize * 0.036)
   return (
     <div
       style={{
-        width: size,
+        width: '100%',
+        height: '100%',
+        background: 'rgb(var(--surface))',
+        padding: pad,
         display: 'flex',
         flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        textAlign: 'center',
+        gap: Math.max(8, blockSize * 0.055),
+      }}
+    >
+      <span
+        style={{
+          width: Math.max(18, blockSize * 0.11),
+          height: Math.max(2, blockSize * 0.008),
+          borderRadius: 99,
+          background: 'rgb(var(--accent) / 0.75)',
+        }}
+      />
+      <p
+        style={{
+          margin: 0,
+          fontFamily: '"Instrument Serif", Georgia, serif',
+          fontStyle: 'italic',
+          fontSize: quoteFs,
+          lineHeight: 1.24,
+          color: 'rgb(var(--ink))',
+          overflowWrap: 'break-word',
+        }}
+      >
+        “{text}”
+      </p>
+      <span
+        style={{
+          fontSize: eyebrowFs,
+          fontWeight: 700,
+          letterSpacing: '0.2em',
+          textTransform: 'uppercase',
+          color: 'rgb(var(--muted))',
+        }}
+      >
+        {label}
+      </span>
+    </div>
+  )
+}
+
+function ExportSealCard({ grid, subtitle, blockSize }: { grid: MandalaGrid; subtitle: string | null; blockSize: number }) {
+  const P = grid.activePillarCount
+  const H = grid.habitsPerPillar
+  const cell = Math.max(5, blockSize * 0.038)
+  const gap = Math.max(2, blockSize * 0.014)
+  const titleFs = Math.max(9, blockSize * 0.055)
+  const metaFs = Math.max(7.5, blockSize * 0.036)
+  return (
+    <div
+      style={{
+        width: '100%',
+        height: '100%',
+        background: 'rgb(var(--surface))',
+        padding: Math.round(blockSize * 0.1),
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        textAlign: 'center',
+        gap: Math.max(8, blockSize * 0.06),
+      }}
+    >
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap }}>
+        {Array.from({ length: 9 }, (_, i) => {
+          const active = i === 4 || slotToPillarIndex(P, i) !== -1
+          return (
+            <span
+              key={i}
+              style={{
+                width: cell,
+                height: cell,
+                borderRadius: Math.max(1.5, cell * 0.25),
+                background: i === 4 ? 'rgb(var(--accent))' : active ? 'rgb(var(--ink) / 0.45)' : 'rgb(var(--block) / 0.18)',
+              }}
+            />
+          )
+        })}
+      </div>
+      <div>
+        <div
+          style={{
+            fontFamily: '"Instrument Serif", Georgia, serif',
+            fontSize: titleFs,
+            lineHeight: 1.15,
+            color: 'rgb(var(--ink))',
+          }}
+        >
+          {subtitle || 'Mandala System'}
+        </div>
+        <div
+          style={{
+            marginTop: Math.max(3, blockSize * 0.018),
+            fontSize: metaFs,
+            fontWeight: 700,
+            letterSpacing: '0.16em',
+            textTransform: 'uppercase',
+            color: 'rgb(var(--muted))',
+          }}
+        >
+          {P} Pillars · {P * H} Habits
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Symmetrical role assignment for unused outer slots in export/print. */
+function getUnusedSlotRole(pillarCount: number, slot: number, fill: EmptySlotFill): 'quote' | 'seal' | 'pattern' {
+  if (fill === 'pattern') return 'pattern'
+  if (pillarCount === 7 && slot === 8) return 'quote'
+  if (pillarCount === 6) {
+    if (slot === 3) return 'quote'
+    if (slot === 5) return 'seal'
+  }
+  if (pillarCount === 5 && slot === 7) return 'quote'
+  if (pillarCount === 4) {
+    if (slot === 8) return 'quote'
+    if (slot === 0) return 'seal'
+  }
+  if (pillarCount === 3 && slot === 7) return 'quote'
+  if (pillarCount === 2) {
+    if (slot === 7) return 'quote'
+    if (slot === 1) return 'seal'
+  }
+  if (pillarCount === 1 && slot === 7) return 'quote'
+  return 'pattern'
+}
+
+/* ───────────── Inner block renderers ───────────── */
+
+function ExportCenterHub({
+  grid,
+  blockSize,
+  line,
+  opts,
+}: {
+  grid: MandalaGrid
+  blockSize: number
+  line: number
+  opts: ExportOptions
+}) {
+  const { center, pillars } = getCenterHubCells(grid)
+  const P = grid.activePillarCount
+  const pad = blockSize * 0.022
+  return (
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(3, 1fr)',
+        gridTemplateRows: 'repeat(3, 1fr)',
+        gap: line,
+        background: 'rgb(var(--line))',
+        width: '100%',
+        height: '100%',
+        minWidth: 0,
+        minHeight: 0,
+      }}
+    >
+      {Array.from({ length: 9 }, (_, slot) => {
+        if (slot === 4) {
+          return <ExportTile key={center.key} cell={center} fontSize={blockSize * 0.054} pad={pad} opts={opts} />
+        }
+        const pIdx = slotToPillarIndex(P, slot)
+        if (pIdx === -1) return <ExportQuietCell key={`hub-q-${slot}`} />
+        return <ExportTile key={pillars[pIdx].key} cell={pillars[pIdx]} fontSize={blockSize * 0.044} pad={pad} opts={opts} />
+      })}
+    </div>
+  )
+}
+
+function ExportPillarBlock({
+  header,
+  habits,
+  blockSize,
+  line,
+  opts,
+}: {
+  header: CellRef
+  habits: CellRef[]
+  blockSize: number
+  line: number
+  opts: ExportOptions
+}) {
+  const H = habits.length
+
+  // 6–8 habits: 3×3 Harada mini-block with Pillar Title dead-center
+  if (H >= 6) {
+    const pad = blockSize * 0.022
+    return (
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(3, 1fr)',
+          gridTemplateRows: 'repeat(3, 1fr)',
+          gap: line,
+          background: 'rgb(var(--line))',
+          width: '100%',
+          height: '100%',
+        }}
+      >
+        {Array.from({ length: 9 }, (_, slot) => {
+          if (slot === 4) {
+            return <ExportTile key={header.key} cell={header} fontSize={blockSize * 0.045} pad={pad} opts={opts} />
+          }
+          const hIdx = slotToPillarIndex(H, slot)
+          if (hIdx === -1) return <ExportQuietCell key={`p-q-${slot}`} />
+          return <ExportTile key={habits[hIdx].key} cell={habits[hIdx]} fontSize={blockSize * 0.042} pad={pad} opts={opts} />
+        })}
+      </div>
+    )
+  }
+
+  // 4–5 habits: balanced 2×3 mini-block
+  if (H >= 4) {
+    const pad = blockSize * 0.032
+    return (
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(2, 1fr)',
+          gridTemplateRows: 'repeat(3, 1fr)',
+          gap: line,
+          background: 'rgb(var(--line))',
+          width: '100%',
+          height: '100%',
+        }}
+      >
+        <ExportTile cell={header} fontSize={blockSize * 0.056} pad={pad} opts={opts} />
+        {habits.map((c) => (
+          <ExportTile key={c.key} cell={c} fontSize={blockSize * 0.052} pad={pad} opts={opts} />
+        ))}
+        {H === 4 && <ExportQuietCell />}
+      </div>
+    )
+  }
+
+  // 2–3 habits: balanced 2×2 square mini-block
+  const pad = blockSize * 0.04
+  return (
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(2, 1fr)',
+        gridTemplateRows: 'repeat(2, 1fr)',
+        gap: line,
+        background: 'rgb(var(--line))',
+        width: '100%',
+        height: '100%',
+      }}
+    >
+      <ExportTile cell={header} fontSize={blockSize * 0.064} pad={pad} opts={opts} />
+      {habits.map((c) => (
+        <ExportTile key={c.key} cell={c} fontSize={blockSize * 0.058} pad={pad} opts={opts} />
+      ))}
+      {H === 2 && <ExportQuietCell />}
+    </div>
+  )
+}
+
+/* ───────────── Always-3×3 Symmetrical Mandala ExportGrid ───────────── */
+
+export function ExportGrid({ grid, size, opts }: { grid: MandalaGrid; size: number; opts: ExportOptions }) {
+  const P = grid.activePillarCount
+  const blockGap = Math.max(2, Math.round(size * 0.0042))
+  const line = Math.max(0.75, +(size * 0.0014).toFixed(2))
+  const radius = size * 0.012
+  const blockSize = (size - blockGap * 3) / 3
+
+  const quoteText =
+    opts.emptySlotFill === 'note'
+      ? opts.customNote.trim() || 'Stay focused on what matters most today.'
+      : CURATED_QUOTES[opts.quoteIndex % CURATED_QUOTES.length]
+  const quoteLabel = opts.emptySlotFill === 'note' ? 'Intention' : 'Daily Mantra'
+
+  return (
+    <div
+      data-export-mandala="3x3"
+      style={{
+        width: size,
+        height: size,
+        display: 'grid',
+        gridTemplateColumns: 'repeat(3, 1fr)',
+        gridTemplateRows: 'repeat(3, 1fr)',
         gap: blockGap,
         padding: blockGap * 0.5,
         background: 'rgb(var(--block))',
@@ -318,39 +436,26 @@ export function ExportGrid({ grid, size, opts }: { grid: MandalaGrid; size: numb
         overflow: 'hidden',
       }}
     >
-      {/* Hub Strip */}
-      <div style={{ height: hubHeight, display: 'grid', gridTemplateColumns: '1.2fr 2.2fr', gap: line, background: 'rgb(var(--line))' }}>
-        <ExportTile cell={center} fontSize={size * 0.024} pad={size * 0.014} opts={opts} />
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: P === 1 ? '1fr' : P === 2 ? 'repeat(2, 1fr)' : P === 4 ? 'repeat(2, 1fr)' : 'repeat(3, 1fr)',
-            gap: line,
-            background: 'rgb(var(--line))',
-          }}
-        >
-          {pillars.map((c) => (
-            <ExportTile key={c.key} cell={c} fontSize={size * (P === 6 ? 0.017 : 0.019)} pad={size * 0.008} opts={opts} />
-          ))}
-        </div>
-      </div>
+      {Array.from({ length: 9 }, (_, slot) => {
+        if (slot === 4) {
+          return <ExportCenterHub key="center" grid={grid} blockSize={blockSize} line={line} opts={opts} />
+        }
 
-      {/* Balanced Pillar Grid */}
-      <div
-        style={{
-          height: gridHeight,
-          display: 'grid',
-          gridTemplateColumns: `repeat(${cols}, 1fr)`,
-          gridTemplateRows: `repeat(${rows}, 1fr)`,
-          gap: blockGap,
-          background: 'rgb(var(--block))',
-        }}
-      >
-        {Array.from({ length: P }, (_, pIdx) => {
-          const { header, habits } = getPillarBlockCells(grid, pIdx)
-          return <ExportInnerBlock key={pIdx} anchor={header} items={habits} blockSize={blockSize} line={line} opts={opts} />
-        })}
-      </div>
+        const pIdx = slotToPillarIndex(P, slot)
+        if (pIdx === -1) {
+          const role = getUnusedSlotRole(P, slot, opts.emptySlotFill)
+          if (role === 'quote') {
+            return <ExportQuoteCard key={`quote-${slot}`} text={quoteText} label={quoteLabel} blockSize={blockSize} />
+          }
+          if (role === 'seal') {
+            return <ExportSealCard key={`seal-${slot}`} grid={grid} subtitle={opts.subtitle} blockSize={blockSize} />
+          }
+          return <ExportPatternCard key={`pat-${slot}`} blockSize={blockSize} />
+        }
+
+        const { header, habits } = getPillarBlockCells(grid, pIdx)
+        return <ExportPillarBlock key={`p-${pIdx}`} header={header} habits={habits} blockSize={blockSize} line={line} opts={opts} />
+      })}
     </div>
   )
 }
@@ -392,7 +497,7 @@ export function ExportCanvasFrame({ grid, format, ref, ...opts }: FrameProps) {
   }
 
   if (format === 'desktop') {
-    const gridSize = grid.activePillarCount >= 7 ? 1000 : grid.activePillarCount === 6 || grid.activePillarCount === 5 ? 1140 : 960
+    const gridSize = 1000
     return (
       <div ref={ref} data-theme={opts.theme} style={{ ...baseFrame(width, height), display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
         <ExportGrid grid={grid} size={gridSize} opts={opts} />
