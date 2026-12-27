@@ -114,16 +114,24 @@ export function ExportStudioModal({ open, onClose, grid }: Props) {
 
   /* ── scaled live preview ── */
   const boxRef = useRef<HTMLDivElement>(null)
-  const [box, setBox] = useState({ w: 400, h: 420 })
+  const [box, setBox] = useState({ w: 240, h: 280 })
   useLayoutEffect(() => {
     if (!open) return
     const el = boxRef.current
     if (!el) return
-    const ro = new ResizeObserver(([e]) => setBox({ w: e.contentRect.width, h: e.contentRect.height }))
+    const measure = () => {
+      const rect = el.getBoundingClientRect()
+      if (rect.width > 0 && rect.height > 0) {
+        setBox({ w: rect.width, h: rect.height })
+      }
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
     ro.observe(el)
     return () => ro.disconnect()
   }, [open])
-  const scale = Math.min(box.w / spec.width, box.h / spec.height)
+  const pad = 16
+  const scale = Math.max(0.05, Math.min((box.w - pad) / spec.width, (box.h - pad) / spec.height))
 
   const run = async () => {
     setError(null)
@@ -180,15 +188,15 @@ export function ExportStudioModal({ open, onClose, grid }: Props) {
           </>
         }
       >
-        <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+        <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_310px] lg:gap-6">
           {/* Preview */}
-          <div className="order-2 lg:order-1">
+          <div className="order-2 min-w-0 lg:order-1">
             <div
               ref={boxRef}
-              className="relative flex h-[340px] items-center justify-center overflow-hidden rounded-xl border border-line bg-surface sm:h-[460px]"
+              className="relative flex h-[min(320px,42dvh)] w-full max-w-full items-center justify-center overflow-hidden rounded-xl border border-line bg-surface p-2 sm:h-[min(440px,56dvh)]"
             >
               <div
-                className="overflow-hidden rounded-[6px] shadow-[0_20px_50px_-20px_rgb(0_0_0/0.55),0_0_0_1px_rgb(var(--line))]"
+                className="max-h-full max-w-full overflow-hidden rounded-[6px] shadow-[0_20px_50px_-20px_rgb(0_0_0/0.55),0_0_0_1px_rgb(var(--line))]"
                 style={{ width: spec.width * scale, height: spec.height * scale }}
               >
                 <div style={{ transform: `scale(${scale})`, transformOrigin: 'top left', width: spec.width, height: spec.height }}>
@@ -204,7 +212,7 @@ export function ExportStudioModal({ open, onClose, grid }: Props) {
           </div>
 
           {/* Controls */}
-          <div className="order-1 space-y-4 lg:order-2">
+          <div className="order-1 min-w-0 space-y-4 lg:order-2">
             <div>
               <p className="label-xs mb-2">Format</p>
               <div className="grid grid-cols-3 gap-1.5 lg:grid-cols-1" role="tablist">

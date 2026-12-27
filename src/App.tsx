@@ -264,7 +264,7 @@ export default function App() {
   )
 
   return (
-    <div className="flex min-h-[100dvh] flex-col">
+    <div className="flex min-h-[100dvh] w-full max-w-full flex-col overflow-x-hidden">
       <h1 className="sr-only">{active.title} — Mandala 64 Habit & Goal Planner</h1>
 
       <TopBar
@@ -290,7 +290,7 @@ export default function App() {
         onToast={showToast}
       />
 
-      <main className="mx-auto flex w-full max-w-[1680px] flex-1 flex-col items-center justify-center px-3 py-4 sm:px-6 sm:py-5">
+      <main className="mx-auto flex w-full max-w-[1680px] flex-1 flex-col items-center justify-center px-3 py-3 sm:px-6 sm:py-4">
         <AnimatePresence mode="wait">
           {/* ─── FULL / OVERVIEW VIEW (Desktop primary + Mobile Bird's-Eye) ─── */}
           {view === 'full' && (
@@ -300,10 +300,13 @@ export default function App() {
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.985 }}
               transition={{ duration: 0.2 }}
-              className="flex w-full flex-col items-center justify-center gap-3"
+              className="flex w-full min-w-0 flex-col items-center justify-center gap-3"
             >
               {!isDesktop && (
-                <div className="flex w-full max-w-[min(94vw,640px)] items-center justify-between gap-2 px-0.5">
+                <div
+                  className="flex w-full items-center justify-between gap-2 px-0.5"
+                  style={{ maxWidth: 'min(calc(100vw - 24px), calc(100dvh - 240px), 620px)' }}
+                >
                   <p className="label-xs">Overview · Tap any block to zoom in</p>
                   <span className="text-[11.5px] font-semibold tabular-nums text-muted">
                     {progress.filled}/{progress.total}
@@ -322,7 +325,11 @@ export default function App() {
 
               <div
                 className="flex w-full flex-wrap items-center justify-between gap-2 text-[12px] text-muted"
-                style={{ maxWidth: isDesktop ? 'min(78vh, 80vw)' : 'min(calc(100vw - 24px), 640px)' }}
+                style={{
+                  maxWidth: isDesktop
+                    ? 'min(calc(100dvh - 156px), calc(100vw - 48px), 740px)'
+                    : 'min(calc(100vw - 24px), calc(100dvh - 240px), 620px)',
+                }}
               >
                 {pillarControls}
                 <div className="flex items-center gap-3">
@@ -349,12 +356,12 @@ export default function App() {
               transition={{ duration: 0.2 }}
               className="flex w-full max-w-[920px] flex-1 flex-col items-center justify-between gap-4 lg:flex-row lg:items-center lg:justify-center lg:gap-10"
             >
-              <div className="flex w-full max-w-[520px] flex-col items-center gap-3.5">
+              <div className="flex w-full min-w-0 max-w-[520px] flex-col items-center gap-3">
                 {/* Block header */}
-                <div className="flex w-full items-center justify-between gap-2">
+                <div className="flex w-full min-w-0 items-center justify-between gap-2">
                   <div className="min-w-0">
                     <p className="label-xs">{focusBlockContent.eyebrow}</p>
-                    <h2 className="mt-0.5 truncate font-display text-[26px] leading-tight tracking-[-0.01em] text-ink sm:text-[30px]">
+                    <h2 className="mt-0.5 truncate font-display text-[24px] leading-tight tracking-[-0.01em] text-ink sm:text-[30px]">
                       {focusBlockContent.title}
                     </h2>
                   </div>
@@ -410,9 +417,9 @@ export default function App() {
               {/* Mini-Map navigator & quick pillar controls */}
               <aside
                 aria-label="Block navigation"
-                className="panel flex w-full max-w-[520px] flex-col gap-3 px-4 py-3 lg:w-auto lg:items-center lg:p-5"
+                className="panel flex w-full min-w-0 max-w-[520px] flex-col gap-3 px-3 py-3 sm:px-4 lg:w-auto lg:items-center lg:p-5"
               >
-                <div className="flex items-center justify-between gap-4 lg:flex-col lg:items-center">
+                <div className="flex items-center justify-between gap-3 sm:gap-4 lg:flex-col lg:items-center">
                   <div className="min-w-0 flex-1 lg:w-48 lg:flex-initial lg:text-center">
                     <p className="label-xs">Navigate Blocks</p>
                     <p className="mt-1 text-[12px] leading-snug text-muted">{focusBlockContent.hint}</p>

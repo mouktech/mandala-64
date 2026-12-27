@@ -131,8 +131,14 @@ export function MandalaFullGrid({
   const isEdit = interaction === 'edit'
 
   const sizeStyle = isEdit
-    ? { width: 'min(78vh, 80vw)', height: 'min(78vh, 80vw)' }
-    : { width: 'min(calc(100vw - 24px), 640px)', height: 'min(calc(100vw - 24px), 640px)' }
+    ? {
+        width: 'min(calc(100dvh - 156px), calc(100vw - 48px), 740px)',
+        height: 'min(calc(100dvh - 156px), calc(100vw - 48px), 740px)',
+      }
+    : {
+        width: 'min(calc(100vw - 24px), calc(100dvh - 240px), 620px)',
+        height: 'min(calc(100vw - 24px), calc(100dvh - 240px), 620px)',
+      }
 
   const wrapBlock = (blockId: number, label: string, content: React.ReactNode) => {
     if (!isEdit) {
@@ -144,7 +150,7 @@ export function MandalaFullGrid({
           whileTap={{ scale: 0.975 }}
           onClick={() => onZoomBlock(blockId)}
           aria-label={`Zoom into ${label}`}
-          className="relative block aspect-square overflow-hidden text-left"
+          className="relative block aspect-square min-h-0 min-w-0 overflow-hidden text-left"
         >
           {content}
           {isActive && (
@@ -154,7 +160,7 @@ export function MandalaFullGrid({
       )
     }
     return (
-      <div key={`block-${blockId}`} className="group/block relative aspect-square">
+      <div key={`block-${blockId}`} className="group/block relative aspect-square min-h-0 min-w-0">
         {content}
         <button
           type="button"

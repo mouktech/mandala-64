@@ -42,7 +42,7 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
   const kindClass = cell.kind === 'center' ? 'tile-center' : cell.kind === 'pillar' ? 'tile-pillar' : ''
   const sizeClass = size === 'sm' ? 't9' : size === 'md' ? 't6' : 't3'
   const classes = [
-    'tile group/tile',
+    'tile group/tile min-w-0 min-h-0 overflow-hidden break-words',
     sizeClass,
     kindClass,
     cell.isFocus ? 'tile-focus' : '',

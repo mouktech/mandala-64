@@ -14,7 +14,7 @@ interface Props {
 /** Symmetrical 3×3 block navigator mirroring the exact outer Mandala geometry for all pillar counts (1..8). */
 export function MiniMap({ grid, activeBlock, onSelect, onAddPillar, size = 'md' }: Props) {
   const P = grid.activePillarCount
-  const cell = size === 'lg' ? 'h-12 w-12' : 'h-10 w-10'
+  const cell = size === 'lg' ? 'h-12 w-12' : 'h-9 w-9 xs:h-10 xs:w-10'
 
   const renderTile = (blockId: number, label: string, isCenter: boolean) => {
     const filled = blockFilled(grid, blockId)
@@ -67,7 +67,7 @@ export function MiniMap({ grid, activeBlock, onSelect, onAddPillar, size = 'md' 
   }
 
   return (
-    <div className="grid grid-cols-3 gap-1.5" role="tablist" aria-label="Block navigator">
+    <div className="grid shrink-0 grid-cols-3 gap-1.5" role="tablist" aria-label="Block navigator">
       {Array.from({ length: 9 }, (_, slot) => {
         if (slot === 4) return renderTile(4, 'Core goal', true)
         const pIdx = slotToPillarIndex(P, slot)
