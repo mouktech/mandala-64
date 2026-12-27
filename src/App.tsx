@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, Expand, Grid3x3, Sparkles } from 'lucide-react'
+import { ArrowLeft, Grid3x3, Minus, Plus, Sparkles } from 'lucide-react'
 import type { CellRef, ThemeId, ViewMode } from './types/grid'
 import { getSuggestions } from './data/suggestions'
 import {
   cellFromKey,
   filledCount,
   focusCount,
-  getBlockCells,
-  getMiniCells,
+  getCenterHubCells,
+  getPillarBlockCells,
+  IDX_TO_POS,
+  isGridBlank,
   orderedKeys,
   POS_TO_IDX,
   useMandalaStore,
@@ -22,6 +24,7 @@ import { HabitSuggestionsBar } from './components/HabitSuggestionsBar'
 import { TemplateModal } from './components/TemplateModal'
 import { FillWithAIModal } from './components/FillWithAIModal'
 import { ExportStudioModal } from './components/ExportStudioModal'
+import { FeedbackModal } from './components/FeedbackModal'
 import type { TileController } from './components/HabitTile'
 
 const THEME_META: Record<ThemeId, string> = {
@@ -45,6 +48,7 @@ export default function App() {
   const [templateOpen, setTemplateOpen] = useState(false)
   const [aiOpen, setAiOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
 
   const [toast, setToast] = useState<string | null>(null)
   const toastTimer = useRef<number | null>(null)
@@ -80,27 +84,45 @@ export default function App() {
     setActiveBlock(4)
   }
 
+  // Guard activeBlock if activePillarCount shrinks below the currently focused pillar.
+  const safeActiveBlock =
+    activeBlock !== 4 && POS_TO_IDX[activeBlock] >= active.activePillarCount ? 4 : activeBlock
+
   const jumpToBlock = useCallback(
     (next: number) => {
       setDirection({
-        x: Math.sign((next % 3) - (activeBlock % 3)),
-        y: Math.sign(Math.floor(next / 3) - Math.floor(activeBlock / 3)),
+        x: Math.sign((next % 3) - (safeActiveBlock % 3)),
+        y: Math.sign(Math.floor(next / 3) - Math.floor(safeActiveBlock / 3)),
       })
       setActiveBlock(next)
       setEditingKey(null)
     },
-    [activeBlock],
+    [safeActiveBlock],
   )
 
-  const zoomBlock = useCallback(
-    (block: number) => {
-      setDirection({ x: 0, y: 0 })
-      setActiveBlock(block)
-      setView('focus')
-      setEditingKey(null)
-    },
-    [],
-  )
+  const zoomBlock = useCallback((block: number) => {
+    setDirection({ x: 0, y: 0 })
+    setActiveBlock(block)
+    setView('focus')
+    setEditingKey(null)
+  }, [])
+
+  const handleAddPillar = useCallback(() => {
+    if (active.activePillarCount >= 8) return
+    const nextCount = active.activePillarCount + 1
+    store.addPillar()
+    showToast(`Added Pillar ${nextCount} (${nextCount}×${active.habitsPerPillar})`)
+  }, [active.activePillarCount, active.habitsPerPillar, store, showToast])
+
+  const handleRemovePillar = useCallback(() => {
+    if (active.activePillarCount <= 1) return
+    const nextCount = active.activePillarCount - 1
+    store.removePillar()
+    if (activeBlock !== 4 && POS_TO_IDX[activeBlock] >= nextCount) {
+      setActiveBlock(4)
+    }
+    showToast(`Now showing ${nextCount} pillar${nextCount === 1 ? '' : 's'} (text preserved)`)
+  }, [active.activePillarCount, activeBlock, store, showToast])
 
   /* ── tile interaction controller ── */
   const onActivate = useCallback(
@@ -127,13 +149,13 @@ export default function App() {
 
   const onNavigate = useCallback(
     (cell: CellRef, dir: 1 | -1) => {
-      const keys = orderedKeys(active, view, activeBlock)
+      const keys = orderedKeys(active, view, safeActiveBlock)
       const idx = keys.indexOf(cell.key)
       if (idx === -1) return
       const next = keys[(idx + dir + keys.length) % keys.length]
       setEditingKey(next)
     },
-    [active, view, activeBlock],
+    [active, view, safeActiveBlock],
   )
 
   const controller: TileController = useMemo(
@@ -154,13 +176,9 @@ export default function App() {
   const editingCell = useMemo(() => cellFromKey(active, editingKey), [active, editingKey])
   const suggestionContext = useMemo(() => {
     if (!editingCell || editingCell.kind !== 'habit') return { label: '', items: [] as string[] }
-    if (active.mode === 'mini') {
-      const contextText = active.centerGoal || active.title
-      const used = active.pillars.map((p) => p.title)
-      return { label: contextText.trim() || 'your goal', items: getSuggestions(contextText, used, 5) }
-    }
     const pillar = active.pillars[editingCell.pillarIndex]
-    const used = pillar.habits.map((h) => h.text)
+    if (!pillar || !pillar.title.trim()) return { label: '', items: [] as string[] }
+    const used = pillar.habits.slice(0, active.habitsPerPillar).map((h) => h.text)
     return { label: pillar.title.trim(), items: getSuggestions(pillar.title, used, 5) }
   }, [active, editingCell])
 
@@ -175,39 +193,74 @@ export default function App() {
 
   const totalFocus = useMemo(() => focusCount(active), [active])
   const progress = useMemo(() => filledCount(active), [active])
+  const blankCanvas = useMemo(() => isGridBlank(active), [active])
 
-  const isMini = active.mode === 'mini'
-  const showFullGrid = !isMini && view === 'full'
-  const showFocusView = !isMini && view === 'focus'
-
-  const activeBlockMeta = useMemo(() => {
-    if (activeBlock === 4) {
+  const focusBlockContent = useMemo(() => {
+    if (safeActiveBlock === 4) {
+      const { center, pillars } = getCenterHubCells(active)
       return {
-        eyebrow: 'Center Block · 5 of 9',
-        title: active.centerGoal.trim() || 'Core Goal & 8 Pillars',
-        hint: 'Edit your central goal and 8 surrounding pillars. Outer blocks stay in sync automatically.',
+        anchor: center,
+        items: pillars,
+        eyebrow: `Center Goal · ${active.activePillarCount} pillar${active.activePillarCount === 1 ? '' : 's'}`,
+        title: active.centerGoal.trim() || 'Core Goal & Pillars',
+        hint: 'Click your central goal and surrounding pillars. Outer pillar blocks stay in sync automatically.',
+        canAddSlot: active.activePillarCount < 8,
+        addSlotLabel: `Add Pillar ${active.activePillarCount + 1}`,
       }
     }
-    const pIdx = POS_TO_IDX[activeBlock]
-    const pillar = active.pillars[pIdx]
-    const done = pillar.habits.filter((h) => h.text.trim()).length
+    const pIdx = POS_TO_IDX[safeActiveBlock]
+    const { header, habits } = getPillarBlockCells(active, pIdx)
+    const done = habits.filter((h) => h.text.trim()).length
     return {
-      eyebrow: `Pillar ${pIdx + 1} of 8 · ${done}/8 habits`,
-      title: pillar.title.trim() || `Pillar ${pIdx + 1}`,
-      hint: 'Tap any outer square to add a habit, or edit the center square to rename this pillar everywhere.',
+      anchor: header,
+      items: habits,
+      eyebrow: `Pillar ${pIdx + 1} of ${active.activePillarCount} · ${done}/${active.habitsPerPillar} habits`,
+      title: header.text.trim() || `Pillar ${pIdx + 1}`,
+      hint: 'Click any tile to add a habit, or edit the pillar tile to rename it everywhere.',
+      canAddSlot: false,
+      addSlotLabel: '',
     }
-  }, [active, activeBlock])
+  }, [active, safeActiveBlock])
 
-  const handlePromote = () => {
-    store.promoteToFull()
-    setActiveBlock(4)
-    setView(isDesktop ? 'full' : 'focus')
-    showToast('Expanded to 64-habit 9×9 grid')
-  }
+  const pillarControls = (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <button
+        type="button"
+        id="add-pillar-btn"
+        disabled={active.activePillarCount >= 8}
+        onClick={handleAddPillar}
+        className="btn btn-outline h-8 px-2.5 text-[12px]"
+      >
+        <Plus className="h-3.5 w-3.5 text-accent" />
+        Add Pillar
+      </button>
+      <button
+        type="button"
+        id="remove-pillar-btn"
+        disabled={active.activePillarCount <= 1}
+        onClick={handleRemovePillar}
+        className="btn btn-outline h-8 px-2.5 text-[12px]"
+      >
+        <Minus className="h-3.5 w-3.5" />
+        Remove Pillar
+      </button>
+      {blankCanvas && (
+        <button
+          type="button"
+          id="load-example-btn"
+          onClick={() => setTemplateOpen(true)}
+          className="btn btn-ghost h-8 px-2.5 text-[12px] text-accent"
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          Load Example
+        </button>
+      )}
+    </div>
+  )
 
   return (
     <div className="flex min-h-[100dvh] flex-col">
-      <h1 className="sr-only">{active.title} — Mandala Chart 64-Habit Goal Planner</h1>
+      <h1 className="sr-only">{active.title} — Mandala 64 Habit & Goal Planner</h1>
 
       <TopBar
         store={store}
@@ -227,68 +280,14 @@ export default function App() {
         onNewGrid={() => setTemplateOpen(true)}
         onOpenAI={() => setAiOpen(true)}
         onOpenExport={() => setExportOpen(true)}
+        onOpenFeedback={() => setFeedbackOpen(true)}
         onToast={showToast}
       />
 
       <main className="mx-auto flex w-full max-w-[1680px] flex-1 flex-col items-center justify-center px-3 py-4 sm:px-6 sm:py-5">
         <AnimatePresence mode="wait">
-          {/* ─── MINI MODE (3×3) ─── */}
-          {isMini && (
-            <motion.section
-              key={`mini-${active.id}`}
-              initial={{ opacity: 0, scale: 0.98 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.98 }}
-              transition={{ duration: 0.22 }}
-              className="flex w-full max-w-[540px] flex-col items-center gap-5"
-            >
-              <div className="w-full text-center">
-                <p className="label-xs">Mini Mandala · {progress.filled}/{progress.total} filled</p>
-                <p className="mt-1 text-[13px] text-muted">
-                  Start focused with 1 goal and 8 habits. Promote to 64 habits whenever you’re ready.
-                </p>
-              </div>
-
-              <MandalaFocusView
-                cells={getMiniCells(active)}
-                animKey={`mini-${active.id}`}
-                direction={{ x: 0, y: 0 }}
-                controller={controller}
-                className="w-full max-w-[min(520px,calc(100vw-24px))]"
-              />
-
-              {suggestionContext.items.length > 0 && (
-                <HabitSuggestionsBar
-                  context={suggestionContext.label}
-                  suggestions={suggestionContext.items}
-                  onPick={pickSuggestion}
-                />
-              )}
-
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                <button
-                  type="button"
-                  id="expand-to-full-btn"
-                  onClick={handlePromote}
-                  className="btn btn-accent h-11 px-5 text-[14px]"
-                >
-                  <Expand className="h-4 w-4" />
-                  Expand to 64 Habits (9×9)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAiOpen(true)}
-                  className="btn btn-outline h-11 px-4 text-[13.5px]"
-                >
-                  <Sparkles className="h-4 w-4 text-accent" />
-                  Fill with AI
-                </button>
-              </div>
-            </motion.section>
-          )}
-
-          {/* ─── FULL 9×9 VIEW (Desktop primary + Mobile Bird's-Eye) ─── */}
-          {showFullGrid && (
+          {/* ─── FULL / OVERVIEW VIEW (Desktop primary + Mobile Bird's-Eye) ─── */}
+          {view === 'full' && (
             <motion.section
               key={`full-${active.id}`}
               initial={{ opacity: 0, scale: 0.985 }}
@@ -299,7 +298,7 @@ export default function App() {
             >
               {!isDesktop && (
                 <div className="flex w-full max-w-[min(94vw,640px)] items-center justify-between gap-2 px-0.5">
-                  <p className="label-xs">Bird’s-Eye · Tap any 3×3 block to zoom in</p>
+                  <p className="label-xs">Overview · Tap any block to zoom in</p>
                   <span className="text-[11.5px] font-semibold tabular-nums text-muted">
                     {progress.filled}/{progress.total}
                   </span>
@@ -310,30 +309,29 @@ export default function App() {
                 grid={active}
                 controller={controller}
                 interaction={isDesktop ? 'edit' : 'navigate'}
-                activeBlock={activeBlock}
+                activeBlock={safeActiveBlock}
                 onZoomBlock={zoomBlock}
-                style={
-                  isDesktop
-                    ? { width: 'min(80vh, 80vw)', height: 'min(80vh, 80vw)' }
-                    : { width: 'min(calc(100vw - 24px), 640px)', height: 'min(calc(100vw - 24px), 640px)' }
-                }
+                onAddPillar={handleAddPillar}
               />
 
-              {isDesktop && (
-                <div className="flex w-full items-center justify-between text-[12px] text-muted" style={{ maxWidth: 'min(80vh, 80vw)' }}>
-                  <span>
-                    Click any tile to edit · <kbd className="rounded border border-line bg-cell px-1.5 py-0.5 font-mono text-[10.5px]">Tab</kbd> next · hover a block to zoom
-                  </span>
-                  <span className="tabular-nums font-semibold">
+              <div className="flex w-full max-w-[min(88vw,960px)] flex-wrap items-center justify-between gap-2 text-[12px] text-muted">
+                {pillarControls}
+                <div className="flex items-center gap-3">
+                  {isDesktop && (
+                    <span className="hidden md:inline">
+                      Click any cell to edit · <kbd className="rounded border border-line bg-cell px-1.5 py-0.5 font-mono text-[10.5px]">Tab</kbd> next
+                    </span>
+                  )}
+                  <span className="font-semibold tabular-nums">
                     {progress.filled}/{progress.total} habits filled
                   </span>
                 </div>
-              )}
+              </div>
             </motion.section>
           )}
 
-          {/* ─── FOCUS 3×3 VIEW (Mobile default + Desktop distraction-free block zoom) ─── */}
-          {showFocusView && (
+          {/* ─── FOCUS VIEW (Mobile default + Desktop distraction-free block zoom) ─── */}
+          {view === 'focus' && (
             <motion.section
               key={`focus-${active.id}`}
               initial={{ opacity: 0, y: 8 }}
@@ -346,13 +344,13 @@ export default function App() {
                 {/* Block header */}
                 <div className="flex w-full items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="label-xs">{activeBlockMeta.eyebrow}</p>
+                    <p className="label-xs">{focusBlockContent.eyebrow}</p>
                     <h2 className="mt-0.5 truncate font-display text-[26px] leading-tight tracking-[-0.01em] text-ink sm:text-[30px]">
-                      {activeBlockMeta.title}
+                      {focusBlockContent.title}
                     </h2>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
-                    {activeBlock !== 4 && (
+                    {safeActiveBlock !== 4 && (
                       <button
                         type="button"
                         id="back-to-center-btn"
@@ -371,22 +369,25 @@ export default function App() {
                         className="btn btn-outline h-8 px-2.5 text-[12px]"
                       >
                         <Grid3x3 className="h-3.5 w-3.5" />
-                        Full 9×9
+                        Overview
                       </button>
                     )}
                   </div>
                 </div>
 
-                {/* Zoomed 3×3 editor */}
+                {/* Zoomed block editor */}
                 <MandalaFocusView
-                  cells={getBlockCells(active, activeBlock)}
-                  animKey={`${active.id}-${activeBlock}`}
+                  anchor={focusBlockContent.anchor}
+                  items={focusBlockContent.items}
+                  animKey={`${active.id}-${safeActiveBlock}-${active.activePillarCount}-${active.habitsPerPillar}`}
                   direction={direction}
                   controller={controller}
+                  onAddSlot={focusBlockContent.canAddSlot ? handleAddPillar : undefined}
+                  addSlotLabel={focusBlockContent.addSlotLabel}
                   className="w-full"
                 />
 
-                {/* Inline suggestion bar on mobile/tablet (desktop uses floating bar below too) */}
+                {/* Inline suggestion bar on mobile/tablet */}
                 {!isDesktop && suggestionContext.items.length > 0 && (
                   <HabitSuggestionsBar
                     context={suggestionContext.label}
@@ -396,34 +397,38 @@ export default function App() {
                 )}
               </div>
 
-              {/* Mini-Map navigator: docked bottom card on mobile, clean sidebar panel on desktop */}
+              {/* Mini-Map navigator & quick pillar controls */}
               <aside
                 aria-label="Block navigation"
-                className="panel flex w-full max-w-[520px] items-center justify-between gap-4 px-4 py-3 lg:w-auto lg:flex-col lg:items-center lg:p-5"
+                className="panel flex w-full max-w-[520px] flex-col gap-3 px-4 py-3 lg:w-auto lg:items-center lg:p-5"
               >
-                <div className="min-w-0 flex-1 lg:w-44 lg:flex-initial lg:text-center">
-                  <p className="label-xs">Navigate Blocks</p>
-                  <p className="mt-1 text-[12px] leading-snug text-muted">
-                    {activeBlockMeta.hint}
-                  </p>
-                  <p className="mt-2 text-[11.5px] font-semibold tabular-nums text-ink">
-                    {progress.filled}/{progress.total} habits complete
-                  </p>
+                <div className="flex items-center justify-between gap-4 lg:flex-col lg:items-center">
+                  <div className="min-w-0 flex-1 lg:w-48 lg:flex-initial lg:text-center">
+                    <p className="label-xs">Navigate Blocks</p>
+                    <p className="mt-1 text-[12px] leading-snug text-muted">{focusBlockContent.hint}</p>
+                    <p className="mt-2 text-[11.5px] font-semibold tabular-nums text-ink">
+                      {progress.filled}/{progress.total} habits · {active.activePillarCount}×{active.habitsPerPillar}
+                    </p>
+                  </div>
+                  <MiniMap
+                    grid={active}
+                    activeBlock={safeActiveBlock}
+                    onSelect={jumpToBlock}
+                    onAddPillar={active.activePillarCount < 8 ? handleAddPillar : undefined}
+                    size={isDesktop ? 'lg' : 'md'}
+                  />
                 </div>
-                <MiniMap
-                  grid={active}
-                  activeBlock={activeBlock}
-                  onSelect={jumpToBlock}
-                  size={isDesktop ? 'lg' : 'md'}
-                />
+                <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-line pt-2.5 lg:w-full lg:justify-center">
+                  {pillarControls}
+                </div>
               </aside>
             </motion.section>
           )}
         </AnimatePresence>
       </main>
 
-      {/* Floating suggestions bar for Desktop (and Full 9×9 view) */}
-      {isDesktop && !isMini && suggestionContext.items.length > 0 && (
+      {/* Floating suggestions bar for Desktop */}
+      {isDesktop && suggestionContext.items.length > 0 && (
         <HabitSuggestionsBar
           floating
           context={suggestionContext.label}
@@ -436,11 +441,11 @@ export default function App() {
       <TemplateModal
         open={templateOpen}
         onClose={() => setTemplateOpen(false)}
-        onCreate={(tplId, mode, title) => {
-          store.createGrid(tplId, mode, title)
+        onCreate={(tplId, pillars, habits, title) => {
+          store.createGrid(tplId, pillars, habits, title)
           setView(isDesktop ? 'full' : 'focus')
           setActiveBlock(4)
-          showToast(`Created ${mode === 'mini' ? 'Mini 3×3' : 'Full 9×9'} grid`)
+          showToast(`Created ${pillars}×${habits} grid (${pillars * habits} habits)`)
         }}
       />
 
@@ -448,17 +453,18 @@ export default function App() {
         open={aiOpen}
         onClose={() => setAiOpen(false)}
         grid={active}
-        onApply={(payload, opts) => {
-          store.applyAIFill(payload, opts)
-          if (opts.promote) {
-            setView(isDesktop ? 'full' : 'focus')
-            setActiveBlock(4)
+        onApply={(payload) => {
+          store.applyAIFill(payload)
+          if (safeActiveBlock !== 4 && POS_TO_IDX[safeActiveBlock] >= payload.detectedPillars) {
+            setActiveBlock(IDX_TO_POS[0])
           }
-          showToast('Grid populated from AI JSON')
+          showToast(`Populated ${payload.detectedPillars}×${payload.detectedHabits} grid from AI JSON`)
         }}
       />
 
       <ExportStudioModal open={exportOpen} onClose={() => setExportOpen(false)} grid={active} />
+
+      <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} onToast={showToast} />
 
       {/* Subtle toast */}
       <AnimatePresence>

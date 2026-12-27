@@ -1,53 +1,91 @@
 import { useMemo, useState } from 'react'
 import { Check, ClipboardPaste, Copy, ExternalLink, Sparkles, TriangleAlert, Wand2 } from 'lucide-react'
 import type { MandalaGrid } from '../types/grid'
-import type { AIFillPayload } from '../hooks/useMandalaStore'
+import { clampHabits, clampPillars, type AIFillPayload } from '../hooks/useMandalaStore'
 import { ModalShell } from './ModalShell'
 
 interface Props {
   open: boolean
   onClose: () => void
   grid: MandalaGrid
-  onApply: (payload: AIFillPayload, opts: { promote: boolean }) => void
+  onApply: (payload: AIFillPayload) => void
 }
 
-function buildPrompt(grid: MandalaGrid): string {
-  const goal = grid.centerGoal.trim()
-  const isMini = grid.mode === 'mini'
-  const filled = grid.pillars
-    .map((p, i) => ({ i, title: p.title.trim(), habits: isMini ? [] : p.habits.map((h) => h.text.trim()).filter(Boolean) }))
-    .filter((p) => p.title || p.habits.length)
-
-  const lines: string[] = [
-    'You are an expert coach in the Japanese Harada Method and Mandala Chart (Mandalart) planning.',
-    '',
-    goal ? `My central goal: "${goal}"` : 'My central goal: (not decided yet — propose an inspiring, specific goal for 2027 and put it in "centerGoal").',
-  ]
-  if (filled.length) {
-    lines.push('', 'Pillars I already have — keep these titles exactly, in these slots, and keep any habits listed:')
-    for (const p of filled) {
-      lines.push(`${p.i + 1}. ${p.title || '(empty — you choose)'}${p.habits.length ? ` — habits: ${p.habits.join('; ')}` : ''}`)
+function hasAnyUserHabits(grid: MandalaGrid): boolean {
+  for (let p = 0; p < grid.activePillarCount; p++) {
+    for (let h = 0; h < grid.habitsPerPillar; h++) {
+      if (grid.pillars[p].habits[h].text.trim()) return true
     }
   }
+  return false
+}
+
+function buildDynamicPrompt(grid: MandalaGrid, includeExistingHabits: boolean): string {
+  const P = grid.activePillarCount
+  const H = grid.habitsPerPillar
+  const total = P * H
+  const goal = grid.centerGoal.trim()
+
+  const activePillars = grid.pillars.slice(0, P).map((pl, idx) => ({
+    idx,
+    title: pl.title.trim(),
+    habits: pl.habits
+      .slice(0, H)
+      .map((hb) => hb.text.trim())
+      .filter(Boolean),
+  }))
+
+  const namedPillars = activePillars.filter((p) => p.title.length > 0)
+
+  const lines: string[] = [
+    'You are a concise planning assistant helping build a Mandala Chart (Harada Method).',
+    '',
+    `Central goal: "${goal || '[Insert your goal]'}"`,
+    '',
+  ]
+
+  if (namedPillars.length === 0) {
+    lines.push(`Pillars: Suggest ${P} pillars that fit this goal.`)
+  } else {
+    lines.push('Existing pillars (keep these titles in order and fill any remaining slots):')
+    for (const p of activePillars) {
+      if (!p.title && !(includeExistingHabits && p.habits.length)) continue
+      const habitSuffix =
+        includeExistingHabits && p.habits.length ? ` (keep existing habits: ${p.habits.join('; ')})` : ''
+      lines.push(`${p.idx + 1}. ${p.title || '[Suggest pillar]'}${habitSuffix}`)
+    }
+  }
+
   lines.push(
     '',
-    'Build a complete Mandala Chart: exactly 8 pillars that together achieve the goal, each with exactly 8 habits (64 total).',
+    `Generate exactly ${P} pillars, each with exactly ${H} short, actionable habits (${total} habits total).`,
     '',
     'Rules:',
-    '- Each habit is short and actionable: max 3–4 words, start with a verb or a number, concrete and measurable where possible (e.g. "Lights out 10:30pm", "Walk 10k steps").',
-    '- Pillar titles are 1–2 words.',
-    '- No duplicates, numbering, emojis, or explanations.',
-    '- Respond with ONLY valid JSON — no markdown, no commentary — in exactly this shape:',
+    '- Keep each habit max 3–4 words, starting with a verb or a number.',
+    '- Keep pillar titles concise (1–2 words).',
+    '- No duplicates, numbering, emojis, or extra commentary.',
+    '- Respond with ONLY valid JSON in this exact structure:',
     '',
-    '{"centerGoal":"...","pillars":[{"title":"...","habits":["...","...","...","...","...","...","...","..."]}]}',
+    '{"centerGoal":"...","pillars":[{"title":"...","habits":[...]}]}',
   )
+
   return lines.join('\n')
 }
 
-type ParseResult = { ok: true; data: AIFillPayload; habits: number } | { ok: false; error: string } | null
+type ParseResult = { ok: true; data: AIFillPayload; totalHabits: number } | { ok: false; error: string } | null
 
 const clean = (v: unknown) =>
-  (typeof v === 'string' ? v : v && typeof v === 'object' ? String((v as Record<string, unknown>).text ?? (v as Record<string, unknown>).habit ?? (v as Record<string, unknown>).title ?? '') : '')
+  (typeof v === 'string'
+    ? v
+    : v && typeof v === 'object'
+      ? String(
+          (v as Record<string, unknown>).text ??
+            (v as Record<string, unknown>).habit ??
+            (v as Record<string, unknown>).title ??
+            '',
+        )
+      : ''
+  )
     .replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '')
     .trim()
     .slice(0, 80)
@@ -60,7 +98,9 @@ function parseAIResponse(raw: string): ParseResult {
   if (fence) body = fence[1]
   const start = body.indexOf('{')
   const end = body.lastIndexOf('}')
-  if (start === -1 || end <= start) return { ok: false, error: 'No JSON object found. Paste the full response, including the { … } braces.' }
+  if (start === -1 || end <= start) {
+    return { ok: false, error: 'No JSON object found. Paste the full response including { … }.' }
+  }
   body = body.slice(start, end + 1)
 
   let data: unknown
@@ -68,7 +108,6 @@ function parseAIResponse(raw: string): ParseResult {
     data = JSON.parse(body)
   } catch {
     try {
-      // Tolerate smart quotes and trailing commas that some chat UIs introduce.
       data = JSON.parse(body.replace(/[\u201C\u201D]/g, '"').replace(/,\s*([}\]])/g, '$1'))
     } catch (e) {
       return { ok: false, error: `That isn't valid JSON yet (${(e as Error).message.slice(0, 80)}).` }
@@ -77,7 +116,6 @@ function parseAIResponse(raw: string): ParseResult {
 
   const obj = (data ?? {}) as Record<string, unknown>
   let pillarsRaw: unknown = obj.pillars ?? obj.Pillars ?? obj.categories ?? obj.areas
-  // Also accept { "Sleep": [...], "Movement": [...] }
   if (!Array.isArray(pillarsRaw)) {
     const entries = Object.entries(obj).filter(([, v]) => Array.isArray(v))
     pillarsRaw = entries.map(([title, habits]) => ({ title, habits }))
@@ -87,13 +125,25 @@ function parseAIResponse(raw: string): ParseResult {
     const habitsRaw = (po.habits ?? po.Habits ?? po.actions ?? po.items ?? []) as unknown[]
     return {
       title: clean(po.title ?? po.name ?? po.pillar ?? ''),
-      habits: (Array.isArray(habitsRaw) ? habitsRaw : []).slice(0, 8).map(clean),
+      habits: (Array.isArray(habitsRaw) ? habitsRaw : []).slice(0, 8).map(clean).filter(Boolean),
     }
   })
-  if (!pillars.length) return { ok: false, error: 'JSON parsed, but no "pillars" array was found.' }
-  const habits = pillars.reduce((n, p) => n + p.habits.filter(Boolean).length, 0)
+
+  if (pillars.length < 1) {
+    return { ok: false, error: 'JSON parsed, but no "pillars" array was found.' }
+  }
+
+  const detectedPillars = clampPillars(pillars.length)
+  const maxHabits = Math.max(2, ...pillars.map((p) => p.habits.length))
+  const detectedHabits = clampHabits(maxHabits)
+  const totalHabits = pillars.reduce((n, p) => n + p.habits.length, 0)
   const centerGoal = clean(obj.centerGoal ?? obj.goal ?? obj.center ?? '')
-  return { ok: true, data: { centerGoal, pillars }, habits }
+
+  return {
+    ok: true,
+    data: { centerGoal, pillars, detectedPillars, detectedHabits },
+    totalHabits,
+  }
 }
 
 const AI_LINKS = [
@@ -103,18 +153,24 @@ const AI_LINKS = [
 ]
 
 export function FillWithAIModal({ open, onClose, grid, onApply }: Props) {
-  const prompt = useMemo(() => buildPrompt(grid), [grid])
+  const [prevOpen, setPrevOpen] = useState(open)
+  const [includeHabits, setIncludeHabits] = useState(() => hasAnyUserHabits(grid))
   const [copied, setCopied] = useState(false)
   const [pasted, setPasted] = useState('')
-  const [promote, setPromote] = useState(true)
-  const result = useMemo(() => parseAIResponse(pasted), [pasted])
 
-  const handleClose = () => {
-    setPasted('')
-    setCopied(false)
-    setPromote(true)
-    onClose()
+  const userHasHabits = useMemo(() => hasAnyUserHabits(grid), [grid])
+
+  if (prevOpen !== open) {
+    setPrevOpen(open)
+    if (open) {
+      setPasted('')
+      setCopied(false)
+      setIncludeHabits(hasAnyUserHabits(grid))
+    }
   }
+
+  const prompt = useMemo(() => buildDynamicPrompt(grid, includeHabits && userHasHabits), [grid, includeHabits, userHasHabits])
+  const result = useMemo(() => parseAIResponse(pasted), [pasted])
 
   const copy = async () => {
     try {
@@ -141,21 +197,25 @@ export function FillWithAIModal({ open, onClose, grid, onApply }: Props) {
 
   const populate = () => {
     if (!result?.ok) return
-    onApply(result.data, { promote: grid.mode === 'mini' ? promote : false })
-    handleClose()
+    onApply(result.data)
+    onClose()
   }
+
+  const willResize =
+    result?.ok &&
+    (result.data.detectedPillars !== grid.activePillarCount || result.data.detectedHabits !== grid.habitsPerPillar)
 
   return (
     <ModalShell
       open={open}
-      onClose={handleClose}
+      onClose={onClose}
       id="ai-modal"
       icon={<Sparkles className="h-4 w-4" />}
       title="Fill with AI"
-      subtitle="Free, private, zero API keys: copy the prompt into any AI chat, then paste its JSON back here."
+      subtitle={`Zero API keys: copy this ${grid.activePillarCount}×${grid.habitsPerPillar} prompt into any AI chat, then paste its JSON response back here.`}
       footer={
         <>
-          <button type="button" className="btn btn-ghost" onClick={handleClose}>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
             Cancel
           </button>
           <button type="button" id="populate-grid-btn" className="btn btn-accent px-4" disabled={!result?.ok} onClick={populate}>
@@ -166,12 +226,34 @@ export function FillWithAIModal({ open, onClose, grid, onApply }: Props) {
       }
     >
       <section>
-        <div className="flex items-center gap-2.5">
-          <span className="grid h-6 w-6 place-items-center rounded-full bg-accent text-[12px] font-bold text-on-accent">1</span>
-          <h3 className="text-[14px] font-bold text-ink">Copy this prompt</h3>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-6 w-6 place-items-center rounded-full bg-accent text-[12px] font-bold text-on-accent">1</span>
+            <h3 className="text-[14px] font-bold text-ink">
+              Copy prompt ({grid.activePillarCount} pillars × {grid.habitsPerPillar} habits)
+            </h3>
+          </div>
+          <label
+            className={`inline-flex items-center gap-2 text-[12px] font-semibold ${
+              userHasHabits ? 'cursor-pointer text-ink' : 'cursor-not-allowed text-muted/60'
+            }`}
+          >
+            <input
+              id="ai-include-habits"
+              type="checkbox"
+              checked={includeHabits && userHasHabits}
+              disabled={!userHasHabits}
+              onChange={(e) => setIncludeHabits(e.target.checked)}
+              className="h-3.5 w-3.5 accent-[rgb(var(--accent))]"
+            />
+            Include my existing habits
+          </label>
         </div>
+
         <div className="relative mt-3 overflow-hidden rounded-xl border border-line bg-cell">
-          <pre className="max-h-48 overflow-auto whitespace-pre-wrap px-4 py-3.5 font-mono text-[11.5px] leading-relaxed text-muted">{prompt}</pre>
+          <pre id="ai-prompt-preview" className="max-h-52 overflow-auto whitespace-pre-wrap px-4 py-3.5 font-mono text-[11.5px] leading-relaxed text-muted">
+            {prompt}
+          </pre>
           <div className="flex flex-wrap items-center gap-2 border-t border-line bg-surface/70 px-3 py-2.5">
             <button type="button" id="copy-prompt-btn" onClick={copy} className={`btn h-8 ${copied ? 'btn-on border' : 'btn-outline'}`}>
               {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
@@ -201,17 +283,21 @@ export function FillWithAIModal({ open, onClose, grid, onApply }: Props) {
           id="ai-json-input"
           value={pasted}
           onChange={(e) => setPasted(e.target.value)}
-          placeholder={'{"centerGoal":"…","pillars":[{"title":"Sleep","habits":["Lights out 10:30pm", …]}]}'}
+          placeholder={'{"centerGoal":"...","pillars":[{"title":"...","habits":["...","..."]}]}'}
           className="field mt-3 h-36 resize-y font-mono text-[12px] leading-relaxed"
           spellCheck={false}
         />
         <div className="mt-2.5 min-h-[22px]" aria-live="polite">
           {result?.ok && (
             <div className="space-y-2">
-              <p className="flex items-center gap-1.5 text-[12.5px] font-semibold text-ink">
+              <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-semibold text-ink">
                 <Check className="h-4 w-4 text-accent" />
-                Detected {result.data.pillars.length} pillars · {result.habits} habits
-                {result.data.centerGoal ? <span className="truncate font-normal text-muted">· “{result.data.centerGoal}”</span> : null}
+                Detected {result.data.detectedPillars} pillars · {result.data.detectedHabits} habits/pillar ({result.totalHabits} total)
+                {willResize && (
+                  <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[11px] font-bold text-accent">
+                    Auto-resizes grid to {result.data.detectedPillars}×{result.data.detectedHabits}
+                  </span>
+                )}
               </p>
               <div className="flex flex-wrap gap-1">
                 {result.data.pillars.map((p, i) => (
@@ -229,15 +315,6 @@ export function FillWithAIModal({ open, onClose, grid, onApply }: Props) {
             </p>
           )}
         </div>
-        {grid.mode === 'mini' && (
-          <label className="mt-3 flex cursor-pointer items-center gap-2.5 rounded-xl border border-line bg-cell px-3.5 py-3 text-[13px]">
-            <input type="checkbox" checked={promote} onChange={(e) => setPromote(e.target.checked)} className="h-4 w-4 accent-[rgb(var(--accent))]" />
-            <span>
-              <span className="font-semibold text-ink">Expand to 64 habits (9×9)</span>
-              <span className="block text-[12px] text-muted">Otherwise only the 8 pillar titles fill your Mini grid.</span>
-            </span>
-          </label>
-        )}
       </section>
     </ModalShell>
   )

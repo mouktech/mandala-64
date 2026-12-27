@@ -1,21 +1,24 @@
 import type { Template } from '../types/grid'
 
-export const LIFE_OS: Template = {
+export const BLANK_TEMPLATE: Template = {
+  id: 'blank',
+  name: 'Start Blank',
+  tagline: 'A calm, empty canvas ready for your own goal, pillars, and habits.',
+  gridTitle: 'My 2027 Mandala',
+  centerGoal: '',
+  isExample: false,
+  pillars: Array.from({ length: 8 }, () => ({ title: '', habits: ['', '', '', '', '', '', '', ''] })),
+}
+
+export const LIFE_OS_EXAMPLE: Template = {
   id: 'life-os-2027',
-  name: '2027 Life OS',
-  tagline: 'A balanced operating system for your best year: body, mind, money and people.',
+  name: 'My Best Year Yet — 2027 (Example)',
+  tagline: 'A complete 64-habit example chart across health, focus, finances, and relationships.',
   gridTitle: 'My Best Year Yet — 2027',
   centerGoal: 'My Best Year Yet — 2027',
-  mini: [
-    'Sleep by 10:30pm',
-    'Move 30 min daily',
-    'Eat whole foods',
-    '2h deep focus',
-    'Journal each morning',
-    'Save 20% income',
-    'Weekly family call',
-    'Phone-free evenings',
-  ],
+  isExample: true,
+  defaultPillars: 8,
+  defaultHabits: 8,
   pillars: [
     {
       title: 'Sleep',
@@ -52,32 +55,23 @@ export const LIFE_OS: Template = {
   ],
 }
 
-/** Indices [pillar, habit] pre-highlighted in the first-load example grid. */
-export const SEED_FOCUS: [number, number][] = [
-  [0, 0], // Lights out 10:30pm
-  [1, 1], // Strength train 3×/wk
-  [3, 0], // 2h deep work block
-  [5, 0], // Save 20% income
+/** Optional focus habits pre-starred when a user explicitly loads the 2027 example. */
+export const EXAMPLE_FOCUS: [number, number][] = [
+  [0, 0],
+  [1, 1],
+  [3, 0],
+  [5, 0],
 ]
 
-export const TEMPLATES: Template[] = [
-  LIFE_OS,
+export const EXAMPLE_TEMPLATES: Template[] = [
+  LIFE_OS_EXAMPLE,
   {
     id: 'fitness-90',
     name: '90-Day Fitness Sprint',
-    tagline: 'Twelve weeks to a stronger, leaner, more energetic you.',
+    tagline: 'Twelve weeks to a stronger, leaner, more energetic routine.',
     gridTitle: '90-Day Fitness Sprint',
     centerGoal: 'Strongest Shape in 90 Days',
-    mini: [
-      'Lift 4× per week',
-      'Run 3× per week',
-      'Hit protein target',
-      'Sleep 8 hours',
-      'Stretch 15 min daily',
-      'Track every workout',
-      'No alcohol weekdays',
-      'Train with a buddy',
-    ],
+    isExample: true,
     pillars: [
       { title: 'Strength', habits: ['Lift 4× per week', 'Progressive overload', 'Log every set', 'Master the squat', 'Deadlift form check', 'Pull-ups daily', 'Core finisher 5m', 'Deload every 4 wks'] },
       { title: 'Cardio', habits: ['Run 3× per week', 'One interval session', 'Zone 2 for 40 min', '10k steps minimum', 'Bike to errands', 'Jump rope 5 min', 'Sunday long run', 'Track resting HR'] },
@@ -92,19 +86,10 @@ export const TEMPLATES: Template[] = [
   {
     id: 'career',
     name: 'Career & Promotion',
-    tagline: 'Earn the next title with visible impact, skills and allies.',
+    tagline: 'Earn the next level with visible impact, skills, and allies.',
     gridTitle: 'Career & Promotion',
     centerGoal: 'Promoted to Senior by Q4',
-    mini: [
-      'Ship one big win',
-      'Learn a key skill',
-      'Weekly 1:1 prep',
-      'Mentor a junior',
-      'Share work publicly',
-      'Grow my network',
-      'Document impact',
-      'Protect deep work',
-    ],
+    isExample: true,
     pillars: [
       { title: 'Impact', habits: ['Own a key project', 'Ship one big win', 'Quantify results', 'Fix a team pain', 'Lead an incident', 'Propose a roadmap', 'Raise the bar', 'Finish what I start'] },
       { title: 'Skills', habits: ['Learn a key skill', 'Course 2h weekly', 'Read 1 book/month', 'Practice writing', 'System design study', 'Public speaking reps', 'Pair with experts', 'Teach to learn'] },
@@ -119,19 +104,10 @@ export const TEMPLATES: Template[] = [
   {
     id: 'side-project',
     name: 'Ship a Side Project',
-    tagline: 'From idea to paying users — build, launch and grow in public.',
+    tagline: 'From idea to real users — build, launch, and grow in public.',
     gridTitle: 'Ship a Side Project',
     centerGoal: 'Launch & Reach 100 Users',
-    mini: [
-      'Code 1 hour daily',
-      'Talk to 5 users',
-      'Ship weekly release',
-      'Build in public',
-      'Simple landing page',
-      'Collect feedback',
-      'Track key metrics',
-      'Protect build time',
-    ],
+    isExample: true,
     pillars: [
       { title: 'Build', habits: ['Code 1 hour daily', 'Scope an MVP', 'Ship weekly release', 'Write tests first', 'Kill feature creep', 'Daily commit streak', 'Fix bugs Fridays', 'Refactor monthly'] },
       { title: 'Customers', habits: ['Talk to 5 users', 'Define the persona', 'Join their forums', 'Record interviews', 'Map pain points', 'Validate pricing', 'Onboard by hand', 'Ask for referrals'] },
@@ -143,13 +119,6 @@ export const TEMPLATES: Template[] = [
       { title: 'Focus', habits: ['Protect build time', 'Weekend sprints', 'One goal per week', 'No new ideas list', 'Timebox research', 'Phone off coding', 'Kanban board', 'Ship over perfect'] },
     ],
   },
-  {
-    id: 'blank',
-    name: 'Start Blank',
-    tagline: 'An empty canvas. Use habit chips or Fill with AI anytime.',
-    gridTitle: 'Untitled Mandala',
-    centerGoal: '',
-    mini: ['', '', '', '', '', '', '', ''],
-    pillars: Array.from({ length: 8 }, () => ({ title: '', habits: ['', '', '', '', '', '', '', ''] })),
-  },
 ]
+
+export const TEMPLATES: Template[] = [BLANK_TEMPLATE, ...EXAMPLE_TEMPLATES]

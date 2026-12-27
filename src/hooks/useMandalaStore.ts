@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { CellRef, GridMode, Habit, MandalaGrid, Pillar, Template, ThemeId } from '../types/grid'
-import { LIFE_OS, SEED_FOCUS, TEMPLATES } from '../data/templates'
+import type { CellRef, Habit, MandalaGrid, Pillar, Template, ThemeId } from '../types/grid'
+import { BLANK_TEMPLATE, EXAMPLE_FOCUS, LIFE_OS_EXAMPLE, TEMPLATES } from '../data/templates'
 
 /* ───────────────────────── constants & ids ───────────────────────── */
 
@@ -8,10 +8,13 @@ const STORAGE_KEY = 'mandala.v1.grids'
 const ACTIVE_KEY = 'mandala.v1.activeId'
 const SEEDED_KEY = 'mandala.v1.seeded'
 
-/** Maps a 3×3 position (0..8, skipping the center 4) to a pillar / habit index (0..7). */
+/** Maps a 3×3 position (0..8, skipping center 4) to a pillar / habit index (0..7). */
 export const POS_TO_IDX = [0, 1, 2, 3, -1, 4, 5, 6, 7] as const
 /** Inverse of POS_TO_IDX: pillar / habit index (0..7) → 3×3 position. */
 export const IDX_TO_POS = [0, 1, 2, 3, 5, 6, 7, 8] as const
+
+export const clampPillars = (n: number) => Math.max(1, Math.min(8, Math.round(n)))
+export const clampHabits = (n: number) => Math.max(2, Math.min(8, Math.round(n)))
 
 export const uid = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
@@ -29,31 +32,42 @@ const makePillar = (title = '', habits: string[] = []): Pillar => ({
   habits: Array.from({ length: 8 }, (_, i) => makeHabit(habits[i] ?? '')),
 })
 
-export function buildGridFromTemplate(template: Template, mode: GridMode, theme: ThemeId, title?: string): MandalaGrid {
+export function buildGridFromTemplate(
+  template: Template,
+  activePillarCount: number,
+  habitsPerPillar: number,
+  theme: ThemeId,
+  title?: string,
+): MandalaGrid {
   const now = Date.now()
-  const pillars =
-    mode === 'full'
-      ? template.pillars.map((p) => makePillar(p.title, p.habits))
-      : template.mini.map((m) => makePillar(m))
-  return {
+  const pillars = template.pillars.map((p) => makePillar(p.title, p.habits))
+  const grid: MandalaGrid = {
     id: uid(),
     title: title?.trim() || template.gridTitle,
-    mode,
+    activePillarCount: clampPillars(activePillarCount),
+    habitsPerPillar: clampHabits(habitsPerPillar),
     centerGoal: template.centerGoal,
     pillars,
     theme,
     createdAt: now,
     updatedAt: now,
   }
+  if (template.id === LIFE_OS_EXAMPLE.id) {
+    for (const [p, h] of EXAMPLE_FOCUS) {
+      if (p < grid.activePillarCount && h < grid.habitsPerPillar) {
+        grid.pillars[p].habits[h].isFocus = true
+      }
+    }
+  }
+  return grid
 }
 
-function buildSeedGrid(): MandalaGrid {
-  const g = buildGridFromTemplate(LIFE_OS, 'full', 'obsidian', 'My Best Year Yet — 2027')
-  for (const [p, h] of SEED_FOCUS) g.pillars[p].habits[h].isFocus = true
-  return g
+/** First-load starter: calm, empty Lite grid (3 pillars × 3 habits = 9 habits). */
+function buildStarterGrid(): MandalaGrid {
+  return buildGridFromTemplate(BLANK_TEMPLATE, 3, 3, 'obsidian', 'My 2027 Mandala')
 }
 
-/** Defensive normaliser so imported / legacy data always has 8 pillars × 8 habits. */
+/** Defensive normaliser — backward compatible with legacy localStorage grids (defaults to 8×8). */
 export function normalizeGrid(raw: unknown): MandalaGrid | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Partial<MandalaGrid> & Record<string, unknown>
@@ -74,10 +88,20 @@ export function normalizeGrid(raw: unknown): MandalaGrid | null {
     }
   })
   const theme: ThemeId = r.theme === 'paper' || r.theme === 'mono' ? r.theme : 'obsidian'
+  const activePillarCount =
+    typeof r.activePillarCount === 'number' && Number.isFinite(r.activePillarCount)
+      ? clampPillars(r.activePillarCount)
+      : 8
+  const habitsPerPillar =
+    typeof r.habitsPerPillar === 'number' && Number.isFinite(r.habitsPerPillar)
+      ? clampHabits(r.habitsPerPillar)
+      : 8
+
   return {
     id: str(r.id) || uid(),
     title: str(r.title) || 'Untitled Mandala',
-    mode: r.mode === 'mini' ? 'mini' : 'full',
+    activePillarCount,
+    habitsPerPillar,
     centerGoal: str(r.centerGoal),
     pillars,
     theme,
@@ -89,73 +113,212 @@ export function normalizeGrid(raw: unknown): MandalaGrid | null {
 /* ───────────────────────── pure grid helpers ───────────────────────── */
 
 export const fullKey = (block: number, cell: number) => `f-${block}-${cell}`
-export const miniKey = (cell: number) => `m-${cell}`
 
-/** Resolves the 9 cells of a 3×3 block in a Full (9×9) grid. Block 4 is the center block. */
+/** Returns the Center Goal cell + active pillar mirror cells (length = 1 + activePillarCount). */
+export function getCenterHubCells(grid: MandalaGrid): { center: CellRef; pillars: CellRef[] } {
+  const center: CellRef = {
+    key: fullKey(4, 4),
+    block: 4,
+    cell: 4,
+    kind: 'center',
+    pillarIndex: -1,
+    habitIndex: -1,
+    text: grid.centerGoal,
+    placeholder: "What's your main goal for 2027?",
+    isFocus: false,
+    focusable: false,
+  }
+  const pillars: CellRef[] = Array.from({ length: grid.activePillarCount }, (_, p) => {
+    const cell = IDX_TO_POS[p]
+    return {
+      key: fullKey(4, cell),
+      block: 4,
+      cell,
+      kind: 'pillar',
+      pillarIndex: p,
+      habitIndex: -1,
+      text: grid.pillars[p].title,
+      placeholder: `Pillar ${p + 1}`,
+      isFocus: false,
+      focusable: false,
+    }
+  })
+  return { center, pillars }
+}
+
+/** Returns the Pillar header cell + its active habit cells (length = habitsPerPillar). */
+export function getPillarBlockCells(grid: MandalaGrid, pillarIndex: number): { header: CellRef; habits: CellRef[] } {
+  const block = IDX_TO_POS[pillarIndex]
+  const pillar = grid.pillars[pillarIndex]
+  const header: CellRef = {
+    key: fullKey(block, 4),
+    block,
+    cell: 4,
+    kind: 'pillar',
+    pillarIndex,
+    habitIndex: -1,
+    text: pillar.title,
+    placeholder: `Pillar ${pillarIndex + 1}`,
+    isFocus: false,
+    focusable: false,
+  }
+  const habits: CellRef[] = Array.from({ length: grid.habitsPerPillar }, (_, h) => {
+    const cell = IDX_TO_POS[h]
+    const habit = pillar.habits[h]
+    return {
+      key: fullKey(block, cell),
+      block,
+      cell,
+      kind: 'habit',
+      pillarIndex,
+      habitIndex: h,
+      text: habit.text,
+      placeholder: `Habit ${h + 1}`,
+      isFocus: habit.isFocus,
+      focusable: true,
+    }
+  })
+  return { header, habits }
+}
+
+/** Resolves all 9 cells in classic 3×3 order for a block (used by Classic 8×8 layout). */
 export function getBlockCells(grid: MandalaGrid, block: number): CellRef[] {
   return Array.from({ length: 9 }, (_, cell): CellRef => {
     const key = fullKey(block, cell)
     if (block === 4) {
-      if (cell === 4)
-        return { key, block, cell, kind: 'center', pillarIndex: -1, habitIndex: -1, text: grid.centerGoal, isFocus: false, focusable: false }
+      if (cell === 4) {
+        return {
+          key,
+          block,
+          cell,
+          kind: 'center',
+          pillarIndex: -1,
+          habitIndex: -1,
+          text: grid.centerGoal,
+          placeholder: "What's your main goal for 2027?",
+          isFocus: false,
+          focusable: false,
+        }
+      }
       const p = POS_TO_IDX[cell]
-      return { key, block, cell, kind: 'pillar', pillarIndex: p, habitIndex: -1, text: grid.pillars[p].title, isFocus: false, focusable: false }
+      return {
+        key,
+        block,
+        cell,
+        kind: 'pillar',
+        pillarIndex: p,
+        habitIndex: -1,
+        text: grid.pillars[p].title,
+        placeholder: `Pillar ${p + 1}`,
+        isFocus: false,
+        focusable: false,
+      }
     }
     const p = POS_TO_IDX[block]
     const pillar = grid.pillars[p]
-    if (cell === 4)
-      return { key, block, cell, kind: 'pillar', pillarIndex: p, habitIndex: -1, text: pillar.title, isFocus: false, focusable: false }
+    if (cell === 4) {
+      return {
+        key,
+        block,
+        cell,
+        kind: 'pillar',
+        pillarIndex: p,
+        habitIndex: -1,
+        text: pillar.title,
+        placeholder: `Pillar ${p + 1}`,
+        isFocus: false,
+        focusable: false,
+      }
+    }
     const h = POS_TO_IDX[cell]
     const habit = pillar.habits[h]
-    return { key, block, cell, kind: 'habit', pillarIndex: p, habitIndex: h, text: habit.text, isFocus: habit.isFocus, focusable: true }
-  })
-}
-
-/** Resolves the 9 cells of a Mini (3×3) grid: center goal + 8 habits (stored as pillar titles). */
-export function getMiniCells(grid: MandalaGrid): CellRef[] {
-  return Array.from({ length: 9 }, (_, cell): CellRef => {
-    const key = miniKey(cell)
-    if (cell === 4)
-      return { key, block: -1, cell, kind: 'center', pillarIndex: -1, habitIndex: -1, text: grid.centerGoal, isFocus: false, focusable: false }
-    const p = POS_TO_IDX[cell]
-    const pillar = grid.pillars[p]
-    return { key, block: -1, cell, kind: 'habit', pillarIndex: p, habitIndex: -1, text: pillar.title, isFocus: pillar.isFocus, focusable: true }
+    return {
+      key,
+      block,
+      cell,
+      kind: 'habit',
+      pillarIndex: p,
+      habitIndex: h,
+      text: habit.text,
+      placeholder: `Habit ${h + 1}`,
+      isFocus: habit.isFocus,
+      focusable: true,
+    }
   })
 }
 
 export function cellFromKey(grid: MandalaGrid, key: string | null): CellRef | null {
   if (!key) return null
   const parts = key.split('-')
-  if (parts[0] === 'm') return getMiniCells(grid)[Number(parts[1])] ?? null
   if (parts[0] === 'f') return getBlockCells(grid, Number(parts[1]))[Number(parts[2])] ?? null
   return null
 }
 
+/** Active block IDs: Center (4) + each active pillar block IDX_TO_POS[0..activePillarCount-1]. */
+export function activeBlockIds(grid: MandalaGrid): number[] {
+  return [4, ...Array.from({ length: grid.activePillarCount }, (_, p) => IDX_TO_POS[p])]
+}
+
 /** Ordered list of editable keys for Tab navigation in the current view. */
 export function orderedKeys(grid: MandalaGrid, view: 'focus' | 'full', block: number): string[] {
-  if (grid.mode === 'mini') return [4, 0, 1, 2, 3, 5, 6, 7, 8].map(miniKey)
-  const reading = [4, 0, 1, 2, 3, 5, 6, 7, 8] // center cell first, then reading order
-  if (view === 'focus') return reading.map((c) => fullKey(block, c))
-  return [4, 0, 1, 2, 3, 5, 6, 7, 8].flatMap((b) => reading.map((c) => fullKey(b, c)))
-}
-
-/** Number of filled cells (0..9) inside a block — drives Mini-Map progress dots. */
-export function blockFilled(grid: MandalaGrid, block: number): boolean[] {
-  return getBlockCells(grid, block).map((c) => c.text.trim().length > 0)
-}
-
-export function focusCount(grid: MandalaGrid): number {
-  if (grid.mode === 'mini') return grid.pillars.filter((p) => p.isFocus).length
-  return grid.pillars.reduce((n, p) => n + p.habits.filter((h) => h.isFocus).length, 0)
-}
-
-export function filledCount(grid: MandalaGrid): { filled: number; total: number } {
-  if (grid.mode === 'mini') {
-    const filled = (grid.centerGoal.trim() ? 1 : 0) + grid.pillars.filter((p) => p.title.trim()).length
-    return { filled, total: 9 }
+  const keysForBlock = (b: number): string[] => {
+    if (b === 4) {
+      const { center, pillars } = getCenterHubCells(grid)
+      return [center.key, ...pillars.map((c) => c.key)]
+    }
+    const p = POS_TO_IDX[b]
+    if (p < 0 || p >= grid.activePillarCount) return []
+    const { header, habits } = getPillarBlockCells(grid, p)
+    return [header.key, ...habits.map((c) => c.key)]
   }
-  const habits = grid.pillars.reduce((n, p) => n + p.habits.filter((h) => h.text.trim()).length, 0)
-  return { filled: habits, total: 64 }
+  if (view === 'focus') return keysForBlock(block)
+  return activeBlockIds(grid).flatMap(keysForBlock)
+}
+
+/** Filled status for active cells inside a block — drives MiniMap progress dots. */
+export function blockFilled(grid: MandalaGrid, block: number): boolean[] {
+  if (block === 4) {
+    const { center, pillars } = getCenterHubCells(grid)
+    return [center.text.trim().length > 0, ...pillars.map((c) => c.text.trim().length > 0)]
+  }
+  const p = POS_TO_IDX[block]
+  if (p < 0 || p >= grid.activePillarCount) return []
+  const { header, habits } = getPillarBlockCells(grid, p)
+  return [header.text.trim().length > 0, ...habits.map((c) => c.text.trim().length > 0)]
+}
+
+/** Focus habits count across active pillars & active habits only. */
+export function focusCount(grid: MandalaGrid): number {
+  let count = 0
+  for (let p = 0; p < grid.activePillarCount; p++) {
+    for (let h = 0; h < grid.habitsPerPillar; h++) {
+      if (grid.pillars[p].habits[h].isFocus) count++
+    }
+  }
+  return count
+}
+
+/** Active habits filled vs active total (activePillarCount × habitsPerPillar). */
+export function filledCount(grid: MandalaGrid): { filled: number; total: number } {
+  let filled = 0
+  for (let p = 0; p < grid.activePillarCount; p++) {
+    for (let h = 0; h < grid.habitsPerPillar; h++) {
+      if (grid.pillars[p].habits[h].text.trim()) filled++
+    }
+  }
+  return { filled, total: grid.activePillarCount * grid.habitsPerPillar }
+}
+
+/** True when the active grid has zero user-entered text (goal, active pillars, and active habits all blank). */
+export function isGridBlank(grid: MandalaGrid): boolean {
+  if (grid.centerGoal.trim()) return false
+  for (let p = 0; p < grid.activePillarCount; p++) {
+    if (grid.pillars[p].title.trim()) return false
+    for (let h = 0; h < grid.habitsPerPillar; h++) {
+      if (grid.pillars[p].habits[h].text.trim()) return false
+    }
+  }
+  return true
 }
 
 /* ───────────────────────── persistence ───────────────────────── */
@@ -173,15 +336,17 @@ function loadInitial(): { grids: MandalaGrid[]; activeId: string } {
       }
     }
   } catch {
-    /* corrupted storage → reseed */
+    /* corrupted storage → clean blank starter */
   }
-  const seed = buildSeedGrid()
-  return { grids: [seed], activeId: seed.id }
+  const starter = buildStarterGrid()
+  return { grids: [starter], activeId: starter.id }
 }
 
 export interface AIFillPayload {
   centerGoal?: string
   pillars: { title: string; habits: string[] }[]
+  detectedPillars: number
+  detectedHabits: number
 }
 
 /* ───────────────────────── the hook ───────────────────────── */
@@ -192,7 +357,6 @@ export function useMandalaStore() {
   const active = useMemo(() => grids.find((g) => g.id === activeId) ?? grids[0], [grids, activeId])
   const firstWrite = useRef(true)
 
-  // Persist on every change (every keystroke / toggle).
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(grids))
@@ -206,7 +370,6 @@ export function useMandalaStore() {
     }
   }, [grids, activeId])
 
-  /** Immutable update of the active grid. */
   const patchActive = useCallback((fn: (g: MandalaGrid) => MandalaGrid) => {
     setState((s) => ({
       ...s,
@@ -221,7 +384,6 @@ export function useMandalaStore() {
 
   const setCenterGoal = useCallback((text: string) => patchActive((g) => ({ ...g, centerGoal: text })), [patchActive])
 
-  // Pillar titles are a single source of truth, so the center block and outer block centers stay in live sync.
   const setPillarTitle = useCallback(
     (p: number, text: string) => patchActive((g) => updatePillar(g, p, (pl) => ({ ...pl, title: text }))),
     [patchActive],
@@ -246,13 +408,12 @@ export function useMandalaStore() {
 
   const toggleCellFocus = useCallback(
     (ref: CellRef) => {
-      if (!ref.focusable) return
+      if (!ref.focusable || ref.habitIndex === -1) return
       patchActive((g) =>
-        updatePillar(g, ref.pillarIndex, (pl) =>
-          ref.habitIndex === -1
-            ? { ...pl, isFocus: !pl.isFocus }
-            : { ...pl, habits: pl.habits.map((hb, j) => (j === ref.habitIndex ? { ...hb, isFocus: !hb.isFocus } : hb)) },
-        ),
+        updatePillar(g, ref.pillarIndex, (pl) => ({
+          ...pl,
+          habits: pl.habits.map((hb, j) => (j === ref.habitIndex ? { ...hb, isFocus: !hb.isFocus } : hb)),
+        })),
       )
     },
     [patchActive],
@@ -260,11 +421,30 @@ export function useMandalaStore() {
 
   const setTheme = useCallback((theme: ThemeId) => patchActive((g) => ({ ...g, theme })), [patchActive])
 
-  /** Mini → Full: the 8 mini habits become the 8 pillars, keeping all text. */
-  const promoteToFull = useCallback(() => patchActive((g) => ({ ...g, mode: 'full' })), [patchActive])
+  /** Resize active grid smoothly without losing any previously typed text. */
+  const setGridSize = useCallback(
+    (activePillarCount: number, habitsPerPillar: number) =>
+      patchActive((g) => ({
+        ...g,
+        activePillarCount: clampPillars(activePillarCount),
+        habitsPerPillar: clampHabits(habitsPerPillar),
+      })),
+    [patchActive],
+  )
 
+  const addPillar = useCallback(
+    () => patchActive((g) => ({ ...g, activePillarCount: clampPillars(g.activePillarCount + 1) })),
+    [patchActive],
+  )
+
+  const removePillar = useCallback(
+    () => patchActive((g) => ({ ...g, activePillarCount: clampPillars(g.activePillarCount - 1) })),
+    [patchActive],
+  )
+
+  /** Populate from AI JSON and auto-adjust activePillarCount / habitsPerPillar to match pasted data. */
   const applyAIFill = useCallback(
-    (data: AIFillPayload, opts: { promote: boolean }) =>
+    (data: AIFillPayload) =>
       patchActive((g) => {
         const pillars = g.pillars.map((pl, i) => {
           const src = data.pillars[i]
@@ -281,8 +461,9 @@ export function useMandalaStore() {
         return {
           ...g,
           centerGoal: g.centerGoal.trim() || data.centerGoal?.trim() || g.centerGoal,
+          activePillarCount: clampPillars(data.detectedPillars),
+          habitsPerPillar: clampHabits(data.detectedHabits),
           pillars,
-          mode: opts.promote ? 'full' : g.mode,
         }
       }),
     [patchActive],
@@ -292,11 +473,11 @@ export function useMandalaStore() {
 
   const selectGrid = useCallback((id: string) => setState((s) => ({ ...s, activeId: id })), [])
 
-  const createGrid = useCallback((templateId: string, mode: GridMode, title?: string) => {
-    const tpl = TEMPLATES.find((t) => t.id === templateId) ?? TEMPLATES[TEMPLATES.length - 1]
+  const createGrid = useCallback((templateId: string, activePillarCount: number, habitsPerPillar: number, title?: string) => {
+    const tpl = TEMPLATES.find((t) => t.id === templateId) ?? BLANK_TEMPLATE
     setState((s) => {
       const theme = s.grids.find((g) => g.id === s.activeId)?.theme ?? 'obsidian'
-      const grid = buildGridFromTemplate(tpl, mode, theme, title)
+      const grid = buildGridFromTemplate(tpl, activePillarCount, habitsPerPillar, theme, title)
       return { grids: [grid, ...s.grids], activeId: grid.id }
     })
   }, [])
@@ -331,7 +512,7 @@ export function useMandalaStore() {
     setState((s) => {
       const remaining = s.grids.filter((g) => g.id !== id)
       if (!remaining.length) {
-        const fresh = buildGridFromTemplate(TEMPLATES[TEMPLATES.length - 1], 'full', 'obsidian')
+        const fresh = buildStarterGrid()
         return { grids: [fresh], activeId: fresh.id }
       }
       return { grids: remaining, activeId: s.activeId === id ? remaining[0].id : s.activeId }
@@ -339,7 +520,7 @@ export function useMandalaStore() {
   }, [])
 
   const exportBackup = useCallback(() => {
-    const payload = { app: 'mandala-chart', version: 1, exportedAt: new Date().toISOString(), grids }
+    const payload = { app: 'mandala-chart', version: 2, exportedAt: new Date().toISOString(), grids }
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -349,7 +530,6 @@ export function useMandalaStore() {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }, [grids])
 
-  /** Imports a backup ({grids: [...]}), an array of grids, or a single grid. Returns how many were added. */
   const importBackup = useCallback((text: string): number => {
     const parsed = JSON.parse(text)
     const list: unknown[] = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.grids) ? parsed.grids : [parsed]
@@ -376,7 +556,9 @@ export function useMandalaStore() {
     setCellText,
     toggleCellFocus,
     setTheme,
-    promoteToFull,
+    setGridSize,
+    addPillar,
+    removePillar,
     applyAIFill,
   }
 }

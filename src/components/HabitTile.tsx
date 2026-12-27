@@ -17,17 +17,11 @@ export interface TileController {
 
 interface HabitTileProps {
   cell: CellRef
-  size: 'sm' | 'lg'
+  size: 'sm' | 'md' | 'lg'
   controller: TileController
-  /** When false the tile is purely visual (e.g. Bird's-Eye navigation mode). */
+  /** When false the tile is purely visual (e.g. mobile Bird's-Eye navigation mode). */
   interactive?: boolean
   className?: string
-}
-
-const PLACEHOLDER: Record<CellRef['kind'], string> = {
-  center: 'Your core goal',
-  pillar: 'Pillar',
-  habit: 'Add habit',
 }
 
 function HabitTileBase({ cell, size, controller, interactive = true, className = '' }: HabitTileProps) {
@@ -46,9 +40,10 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
   }, [editing])
 
   const kindClass = cell.kind === 'center' ? 'tile-center' : cell.kind === 'pillar' ? 'tile-pillar' : ''
+  const sizeClass = size === 'sm' ? 't9' : size === 'md' ? 't6' : 't3'
   const classes = [
     'tile group/tile',
-    size === 'sm' ? 't9' : 't3',
+    sizeClass,
     kindClass,
     cell.isFocus ? 'tile-focus' : '',
     dim && !editing ? 'tile-dim' : '',
@@ -64,7 +59,7 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
     <div
       role={interactive ? 'button' : undefined}
       tabIndex={interactive && !editing ? 0 : -1}
-      aria-label={interactive ? `${cell.kind} ${cell.text || 'empty'}${cell.isFocus ? ', focus habit' : ''}` : undefined}
+      aria-label={interactive ? `${cell.kind} ${cell.text || cell.placeholder}${cell.isFocus ? ', focus habit' : ''}` : undefined}
       aria-pressed={cell.focusable && controller.highlightMode ? cell.isFocus : undefined}
       data-cell={cell.key}
       className={classes}
@@ -86,9 +81,9 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
           value={cell.text}
           rows={1}
           maxLength={80}
-          aria-label={`Edit ${cell.kind}`}
-          placeholder={PLACEHOLDER[cell.kind]}
-          className="tile-input placeholder:opacity-40"
+          aria-label={`Edit ${cell.placeholder}`}
+          placeholder={cell.placeholder}
+          className="tile-input placeholder:opacity-50"
           onChange={(e) => controller.onChange(cell, e.target.value.replace(/\n/g, ' '))}
           onBlur={() => controller.onDone(cell)}
           onKeyDown={(e) => {
@@ -104,10 +99,26 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
         />
       ) : showPlaceholder ? (
         size === 'lg' ? (
-          <span className="flex flex-col items-center gap-1.5 opacity-40 transition-opacity group-hover/tile:opacity-70">
-            <Plus className="h-[1.1em] w-[1.1em]" strokeWidth={2.25} />
-            <span className="text-[0.78em] font-medium">{PLACEHOLDER[cell.kind]}</span>
+          <span
+            className={`flex flex-col items-center gap-1 transition-opacity ${
+              cell.kind === 'center' ? 'opacity-85 group-hover/tile:opacity-100' : 'opacity-45 group-hover/tile:opacity-75'
+            }`}
+          >
+            {cell.kind !== 'center' && <Plus className="h-[1.05em] w-[1.05em]" strokeWidth={2.25} />}
+            <span className="tile-text px-1 text-[0.82em] font-medium">{cell.placeholder}</span>
           </span>
+        ) : size === 'md' ? (
+          <span
+            className={`tile-text px-1 font-medium transition-opacity ${
+              cell.kind === 'center' ? 'opacity-90' : 'opacity-40 group-hover/tile:opacity-75'
+            }`}
+          >
+            {cell.placeholder}
+          </span>
+        ) : cell.kind === 'center' ? (
+          <span className="tile-text px-0.5 font-semibold opacity-90">{cell.placeholder}</span>
+        ) : cell.kind === 'pillar' ? (
+          <span className="tile-text opacity-45 group-hover/tile:opacity-75">{cell.placeholder}</span>
         ) : (
           <Plus
             className="h-[1.3em] w-[1.3em] opacity-0 transition-opacity group-hover/tile:opacity-40"
@@ -128,13 +139,15 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0, opacity: 0 }}
             transition={{ type: 'spring', stiffness: 520, damping: 26 }}
-            className={`pointer-events-none absolute text-accent ${size === 'sm' ? 'right-[0.35em] top-[0.35em]' : 'right-2 top-2'}`}
+            className={`pointer-events-none absolute text-accent ${
+              size === 'sm' ? 'right-[0.35em] top-[0.35em]' : size === 'md' ? 'right-1.5 top-1.5' : 'right-2 top-2'
+            }`}
             aria-hidden
           >
             {size === 'sm' ? (
               <span className="block h-[0.42em] w-[0.42em] rounded-full bg-accent shadow-[0_0_6px_rgb(var(--accent)/0.9)]" />
             ) : (
-              <Star className="h-3.5 w-3.5 fill-current" />
+              <Star className={size === 'md' ? 'h-3 w-3 fill-current' : 'h-3.5 w-3.5 fill-current'} />
             )}
           </motion.span>
         )}
@@ -149,14 +162,14 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => controller.onToggleFocus(cell)}
           className={`absolute z-10 grid place-items-center rounded-full border transition ${
-            size === 'sm' ? 'right-0.5 top-0.5 h-5 w-5' : 'right-1.5 top-1.5 h-8 w-8'
+            size === 'sm' ? 'right-0.5 top-0.5 h-5 w-5' : size === 'md' ? 'right-1 top-1 h-6 w-6' : 'right-1.5 top-1.5 h-8 w-8'
           } ${
             cell.isFocus
               ? 'border-accent bg-accent text-on-accent'
               : 'border-line bg-raised text-muted hover:border-accent hover:text-accent'
           }`}
         >
-          <Star className={size === 'sm' ? 'h-3 w-3' : 'h-4 w-4'} fill={cell.isFocus ? 'currentColor' : 'none'} />
+          <Star className={size === 'sm' ? 'h-3 w-3' : size === 'md' ? 'h-3.5 w-3.5' : 'h-4 w-4'} fill={cell.isFocus ? 'currentColor' : 'none'} />
         </button>
       )}
     </div>

@@ -9,15 +9,18 @@ import {
   EyeOff,
   Grid2x2,
   Grid3x3,
+  MessageSquare,
+  Minus,
   Pencil,
   Plus,
   Share,
+  SlidersHorizontal,
   Sparkles,
   Star,
   Trash2,
   Upload,
 } from 'lucide-react'
-import { THEME_OPTIONS, type ViewMode } from '../types/grid'
+import { SIZE_PRESETS, THEME_OPTIONS, type ViewMode } from '../types/grid'
 import { filledCount, type MandalaStore } from '../hooks/useMandalaStore'
 
 interface Props {
@@ -32,6 +35,7 @@ interface Props {
   onNewGrid: () => void
   onOpenAI: () => void
   onOpenExport: () => void
+  onOpenFeedback: () => void
   onToast: (msg: string) => void
 }
 
@@ -69,16 +73,19 @@ function Dropdown({ open, children, align = 'left', className = '' }: { open: bo
   )
 }
 
-export const ModeBadge = ({ mode }: { mode: 'mini' | 'full' }) => (
-  <span
-    className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-[3px] text-[10px] font-bold uppercase leading-none tracking-[0.08em] ${
-      mode === 'full' ? 'border-accent/40 bg-accent/10 text-accent' : 'border-line bg-cell text-muted'
-    }`}
-  >
-    {mode === 'full' ? <Grid3x3 className="h-2.5 w-2.5" /> : <Grid2x2 className="h-2.5 w-2.5" />}
-    {mode === 'full' ? 'Full 9×9' : 'Mini 3×3'}
-  </span>
-)
+function SizeBadge({ pillars, habits }: { pillars: number; habits: number }) {
+  const isClassic = pillars === 8 && habits === 8
+  return (
+    <span
+      className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-[3px] text-[10px] font-bold uppercase leading-none tracking-[0.06em] tabular-nums ${
+        isClassic ? 'border-accent/40 bg-accent/10 text-accent' : 'border-line bg-cell text-muted'
+      }`}
+    >
+      {isClassic ? <Grid3x3 className="h-2.5 w-2.5" /> : <Grid2x2 className="h-2.5 w-2.5" />}
+      {pillars}×{habits}
+    </span>
+  )
+}
 
 /* ───────────────────────── Grid switcher ───────────────────────── */
 
@@ -124,10 +131,12 @@ function GridSwitcher({ store, onNewGrid, onToast }: Pick<Props, 'store' | 'onNe
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="group flex h-10 min-w-0 max-w-full items-center gap-2.5 rounded-xl border border-transparent px-2 transition hover:border-line hover:bg-raised/60 sm:px-2.5"
+        className="group flex h-10 min-w-0 max-w-full items-center gap-2 rounded-xl border border-transparent px-1.5 transition hover:border-line hover:bg-raised/60 sm:px-2.5"
       >
         <span className="min-w-0 truncate text-[14.5px] font-bold tracking-[-0.015em] text-ink sm:text-[15px]">{active.title}</span>
-        <ModeBadge mode={active.mode} />
+        <span className="hidden sm:inline-flex">
+          <SizeBadge pillars={active.activePillarCount} habits={active.habitsPerPillar} />
+        </span>
         <ChevronDown className={`h-4 w-4 shrink-0 text-muted transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
@@ -176,9 +185,9 @@ function GridSwitcher({ store, onNewGrid, onToast }: Pick<Props, 'store' | 'onNe
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[13.5px] font-semibold text-ink">{g.title}</span>
                         <span className="mt-1 flex items-center gap-2">
-                          <ModeBadge mode={g.mode} />
+                          <SizeBadge pillars={g.activePillarCount} habits={g.habitsPerPillar} />
                           <span className="h-1 w-14 overflow-hidden rounded-full bg-line">
-                            <span className="block h-full rounded-full bg-accent" style={{ width: `${(filled / total) * 100}%` }} />
+                            <span className="block h-full rounded-full bg-accent" style={{ width: `${total ? (filled / total) * 100 : 0}%` }} />
                           </span>
                           <span className="text-[11px] tabular-nums text-muted">
                             {filled}/{total}
@@ -233,7 +242,7 @@ function GridSwitcher({ store, onNewGrid, onToast }: Pick<Props, 'store' | 'onNe
               onNewGrid()
             }}
           >
-            <Plus className="h-4 w-4 text-accent" /> New Grid
+            <Plus className="h-4 w-4 text-accent" /> New Grid & Examples
           </button>
           <div className="grid grid-cols-2 gap-1">
             <button type="button" className="btn btn-ghost justify-start" onClick={() => store.exportBackup()}>
@@ -244,6 +253,144 @@ function GridSwitcher({ store, onNewGrid, onToast }: Pick<Props, 'store' | 'onNe
             </button>
           </div>
           <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={(e) => onImport(e.target.files?.[0])} />
+        </div>
+      </Dropdown>
+    </div>
+  )
+}
+
+/* ───────────────────────── Customize Size popover ───────────────────────── */
+
+function SizeMenu({ store, onToast }: Pick<Props, 'store' | 'onToast'>) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useDismiss(ref, open, () => setOpen(false))
+
+  const P = store.active.activePillarCount
+  const H = store.active.habitsPerPillar
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        id="size-menu-btn"
+        type="button"
+        title="Customize grid size (pillars × habits)"
+        aria-label="Customize grid size"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="btn btn-outline h-9 gap-1 px-2 sm:gap-1.5 sm:px-2.5"
+      >
+        <SlidersHorizontal className="h-3.5 w-3.5 text-accent" />
+        <span className="hidden sm:inline">Size</span>
+        <span className="tabular-nums text-[12px] text-muted">
+          {P}×{H}
+        </span>
+      </button>
+
+      <Dropdown open={open} align="right" className="w-[min(300px,calc(100vw-24px))] p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="label-xs">Customize Size</span>
+          <span className="text-[11px] font-bold tabular-nums text-accent">{P * H} habits</span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-1.5">
+          {SIZE_PRESETS.map((preset) => {
+            const active = P === preset.pillars && H === preset.habits
+            return (
+              <button
+                key={preset.id}
+                id={`quick-size-${preset.id}`}
+                type="button"
+                onClick={() => {
+                  store.setGridSize(preset.pillars, preset.habits)
+                  onToast(`Grid set to ${preset.name} (${preset.pillars}×${preset.habits})`)
+                }}
+                className={`rounded-xl border px-2.5 py-2 text-left transition ${
+                  active ? 'border-accent/60 bg-accent/10 text-ink' : 'border-line bg-cell text-muted hover:border-block/60 hover:text-ink'
+                }`}
+              >
+                <span className="block text-[12.5px] font-bold text-ink">{preset.name}</span>
+                <span className="block text-[11px] tabular-nums text-muted">
+                  {preset.pillars}×{preset.habits} · {preset.total}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+
+        <div className="mt-3 space-y-2.5 border-t border-line pt-3">
+          <div>
+            <div className="mb-1 flex items-center justify-between text-[12px] font-semibold">
+              <span className="text-muted">Pillars</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="Decrease pillars"
+                  disabled={P <= 2}
+                  onClick={() => store.setGridSize(P - 1, H)}
+                  className="grid h-6 w-6 place-items-center rounded-md border border-line bg-cell text-ink hover:border-block disabled:opacity-40"
+                >
+                  <Minus className="h-3 w-3" />
+                </button>
+                <span className="w-5 text-center tabular-nums text-ink">{P}</span>
+                <button
+                  type="button"
+                  aria-label="Increase pillars"
+                  disabled={P >= 8}
+                  onClick={() => store.setGridSize(P + 1, H)}
+                  className="grid h-6 w-6 place-items-center rounded-md border border-line bg-cell text-ink hover:border-block disabled:opacity-40"
+                >
+                  <Plus className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+            <input
+              type="range"
+              min={2}
+              max={8}
+              value={Math.max(2, P)}
+              onChange={(e) => store.setGridSize(Number(e.target.value), H)}
+              className="w-full accent-[rgb(var(--accent))]"
+              aria-label="Pillars slider"
+            />
+          </div>
+
+          <div>
+            <div className="mb-1 flex items-center justify-between text-[12px] font-semibold">
+              <span className="text-muted">Habits / pillar</span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="Decrease habits per pillar"
+                  disabled={H <= 2}
+                  onClick={() => store.setGridSize(P, H - 1)}
+                  className="grid h-6 w-6 place-items-center rounded-md border border-line bg-cell text-ink hover:border-block disabled:opacity-40"
+                >
+                  <Minus className="h-3 w-3" />
+                </button>
+                <span className="w-5 text-center tabular-nums text-ink">{H}</span>
+                <button
+                  type="button"
+                  aria-label="Increase habits per pillar"
+                  disabled={H >= 8}
+                  onClick={() => store.setGridSize(P, H + 1)}
+                  className="grid h-6 w-6 place-items-center rounded-md border border-line bg-cell text-ink hover:border-block disabled:opacity-40"
+                >
+                  <Plus className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+            <input
+              type="range"
+              min={2}
+              max={8}
+              value={H}
+              onChange={(e) => store.setGridSize(P, Number(e.target.value))}
+              className="w-full accent-[rgb(var(--accent))]"
+              aria-label="Habits per pillar slider"
+            />
+          </div>
+          <p className="text-[11px] leading-snug text-muted">Shrinking hides slots safely — nothing you typed is ever deleted.</p>
         </div>
       </Dropdown>
     </div>
@@ -265,12 +412,12 @@ function ThemeMenu({ store }: Pick<Props, 'store'>) {
         title={`Theme: ${current.label}`}
         aria-label="Change theme"
         onClick={() => setOpen((o) => !o)}
-        className="btn btn-outline h-9 gap-1.5 px-2"
+        className="btn btn-outline h-9 gap-1 px-2 sm:gap-1.5"
       >
         <span className="relative h-4 w-4 overflow-hidden rounded-full border border-block/40" style={{ background: current.swatch[0] }}>
           <span className="absolute bottom-0 right-0 h-2 w-2 rounded-tl-full" style={{ background: current.swatch[2] }} />
         </span>
-        <ChevronDown className="h-3.5 w-3.5 text-muted" />
+        <ChevronDown className="hidden h-3.5 w-3.5 text-muted sm:block" />
       </button>
       <Dropdown open={open} align="right" className="w-52 p-1.5">
         {THEME_OPTIONS.map((t) => (
@@ -300,14 +447,26 @@ function ThemeMenu({ store }: Pick<Props, 'store'>) {
 /* ───────────────────────── Top bar ───────────────────────── */
 
 export function TopBar(props: Props) {
-  const { store, view, onViewChange, highlightMode, onHighlightMode, dimOthers, onDimOthers, focusCount, onOpenAI, onOpenExport } = props
-  const isFull = store.active.mode === 'full'
+  const {
+    store,
+    view,
+    onViewChange,
+    highlightMode,
+    onHighlightMode,
+    dimOthers,
+    onDimOthers,
+    focusCount,
+    onOpenAI,
+    onOpenExport,
+    onOpenFeedback,
+  } = props
+  const isClassic = store.active.activePillarCount === 8 && store.active.habitsPerPillar === 8
 
   return (
     <header className="sticky top-0 z-30 border-b border-line/70 bg-bg/80 backdrop-blur-xl">
-      <div className="mx-auto flex max-w-[1680px] flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2.5 sm:px-5 lg:flex-nowrap lg:gap-3">
+      <div className="mx-auto flex max-w-[1680px] flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2.5 sm:px-5 lg:flex-nowrap lg:gap-2.5">
         {/* Brand */}
-        <div className="order-1 flex shrink-0 items-center gap-2.5 pr-1" title="Mandala Chart · Harada Method">
+        <div className="order-1 flex shrink-0 items-center gap-2.5 pr-1" title="Mandala 64 · Harada Method">
           <span className="grid h-8 w-8 grid-cols-3 gap-[2px] rounded-[9px] border border-line bg-raised p-[5px]" aria-hidden>
             {Array.from({ length: 9 }, (_, i) => (
               <span key={i} className={`rounded-[1.5px] ${i === 4 ? 'bg-accent' : 'bg-block/50'}`} />
@@ -323,6 +482,17 @@ export function TopBar(props: Props) {
 
         {/* Primary actions */}
         <div className="order-3 flex shrink-0 items-center gap-1.5 lg:order-5">
+          <button
+            type="button"
+            id="feedback-btn"
+            onClick={onOpenFeedback}
+            className="btn btn-ghost px-2"
+            title="Share Feedback"
+            aria-label="Feedback"
+          >
+            <MessageSquare className="h-4 w-4" />
+            <span className="hidden 2xl:inline">Feedback</span>
+          </button>
           <button type="button" id="fill-ai-btn" onClick={onOpenAI} className="btn btn-outline px-2.5" title="Fill with AI">
             <Sparkles className="h-4 w-4 text-accent" />
             <span className="hidden xl:inline">Fill with AI</span>
@@ -333,42 +503,42 @@ export function TopBar(props: Props) {
           </button>
         </div>
 
-        {/* View + focus controls (second row on mobile) */}
-        <div className="order-4 flex w-full min-w-0 items-center gap-1.5 lg:ml-auto lg:w-auto">
-          {isFull && (
-            <div className="relative flex h-9 shrink-0 rounded-xl border border-line bg-cell p-[3px]" role="tablist" aria-label="View">
-              {(
-                [
-                  { id: 'focus', label: 'Focus 3×3', icon: Grid2x2 },
-                  { id: 'full', label: 'Full 9×9', icon: Grid3x3 },
-                ] as const
-              ).map((v) => {
-                const active = view === v.id
-                const Icon = v.icon
-                return (
-                  <button
-                    key={v.id}
-                    id={`view-${v.id}`}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => onViewChange(v.id)}
-                    className={`relative flex items-center gap-1.5 rounded-[9px] px-2.5 text-[12.5px] font-bold transition-colors ${active ? 'text-ink' : 'text-muted hover:text-ink'}`}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="view-pill"
-                        className="absolute inset-0 rounded-[9px] border border-line bg-raised shadow-sm"
-                        transition={{ type: 'spring', stiffness: 520, damping: 38 }}
-                      />
-                    )}
-                    <Icon className="relative h-3.5 w-3.5" />
-                    <span className="relative whitespace-nowrap">{v.label}</span>
-                  </button>
-                )
-              })}
-            </div>
-          )}
+        {/* View + Size + Focus + Theme controls (second row on mobile) */}
+        <div className="order-4 flex w-full min-w-0 items-center gap-1 sm:gap-1.5 lg:ml-auto lg:w-auto">
+          <div className="relative flex h-9 shrink-0 rounded-xl border border-line bg-cell p-[3px]" role="tablist" aria-label="View">
+            {(
+              [
+                { id: 'focus', label: 'Focus', icon: Grid2x2 },
+                { id: 'full', label: isClassic ? 'Full 9×9' : 'Overview', icon: Grid3x3 },
+              ] as const
+            ).map((v) => {
+              const active = view === v.id
+              const Icon = v.icon
+              return (
+                <button
+                  key={v.id}
+                  id={`view-${v.id}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => onViewChange(v.id)}
+                  className={`relative flex items-center gap-1 rounded-[9px] px-2 text-[12px] font-bold transition-colors sm:gap-1.5 sm:px-2.5 sm:text-[12.5px] ${active ? 'text-ink' : 'text-muted hover:text-ink'}`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="view-pill"
+                      className="absolute inset-0 rounded-[9px] border border-line bg-raised shadow-sm"
+                      transition={{ type: 'spring', stiffness: 520, damping: 38 }}
+                    />
+                  )}
+                  <Icon className="relative h-3.5 w-3.5" />
+                  <span className="relative whitespace-nowrap">{v.label}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          <SizeMenu store={store} onToast={props.onToast} />
 
           <span className="mx-0.5 hidden h-5 w-px bg-line lg:block" />
 
@@ -378,14 +548,12 @@ export function TopBar(props: Props) {
             onClick={() => onHighlightMode(!highlightMode)}
             aria-pressed={highlightMode}
             title="Highlight Focus: tap tiles to star your most important habits"
-            className={`btn border px-2.5 ${highlightMode ? 'btn-on' : 'btn-outline'}`}
+            className={`btn border gap-1 px-2 sm:gap-1.5 sm:px-2.5 ${highlightMode ? 'btn-on' : 'btn-outline'}`}
           >
             <Star className="h-4 w-4" fill={highlightMode ? 'currentColor' : 'none'} />
-            <span className="hidden 2xl:inline">Highlight Focus</span>
             <span className="tabular-nums" aria-live="polite">
               {focusCount}
-              <span className="hidden sm:inline"> Focus{' '}</span>
-              <span className="hidden sm:inline lg:hidden xl:inline">{focusCount === 1 ? 'Habit' : 'Habits'}</span>
+              <span className="hidden sm:inline"> Focus</span>
             </span>
           </button>
 
@@ -395,10 +563,10 @@ export function TopBar(props: Props) {
             onClick={() => onDimOthers(!dimOthers)}
             aria-pressed={dimOthers}
             title="Dim Others: fade non-focus habits to 30%"
-            className={`btn border px-2.5 ${dimOthers ? 'btn-on' : 'btn-outline'}`}
+            className={`btn border px-2 sm:px-2.5 ${dimOthers ? 'btn-on' : 'btn-outline'}`}
           >
             {dimOthers ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-            <span className="hidden sm:inline">Dim Others</span>
+            <span className="hidden sm:inline">Dim</span>
           </button>
 
           <div className="ml-auto lg:ml-0">
