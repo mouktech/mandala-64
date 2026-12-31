@@ -1,10 +1,11 @@
-import { Info, Lock, MessageSquare } from 'lucide-react'
+import { HardDrive, Info, Lock, MessageSquare } from 'lucide-react'
 import { ModalShell } from './ModalShell'
 
 interface Props {
   open: boolean
   onClose: () => void
   onOpenFeedback: () => void
+  onOpenBackup: () => void
 }
 
 const STEPS = [
@@ -26,7 +27,7 @@ const STEPS = [
   },
 ]
 
-export function AboutModal({ open, onClose, onOpenFeedback }: Props) {
+export function AboutModal({ open, onClose, onOpenFeedback, onOpenBackup }: Props) {
   return (
     <ModalShell
       open={open}
@@ -88,12 +89,26 @@ export function AboutModal({ open, onClose, onOpenFeedback }: Props) {
           </ol>
         </section>
 
-        <section className="flex items-start gap-3 rounded-xl border border-line bg-surface/70 px-3.5 py-3">
-          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-          <p className="text-[12.5px] leading-relaxed text-muted">
-            <strong className="font-semibold text-ink">100% local-first.</strong> Everything saves directly on your
-            device—no account, no cloud tracking, no sign-up.
-          </p>
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface/70 px-3.5 py-3">
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
+            <p className="text-[12.5px] leading-relaxed text-muted">
+              <strong className="font-semibold text-ink">100% local-first.</strong> Everything saves directly on your
+              device—no account, no cloud tracking, no sign-up.
+            </p>
+          </div>
+          <button
+            type="button"
+            id="about-backup-btn"
+            onClick={() => {
+              onClose()
+              onOpenBackup()
+            }}
+            className="btn btn-outline h-8 shrink-0 px-3 text-[12px]"
+          >
+            <HardDrive className="h-3.5 w-3.5 text-accent" />
+            Backup / Restore
+          </button>
         </section>
       </div>
     </ModalShell>

@@ -1,10 +1,22 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, Download, FileText, Image as ImageIcon, Loader2, Monitor, Printer, RefreshCw, Smartphone } from 'lucide-react'
+import {
+  Check,
+  Download,
+  FileText,
+  Image as ImageIcon,
+  Loader2,
+  Monitor,
+  Printer,
+  RefreshCw,
+  Smartphone,
+  Star,
+} from 'lucide-react'
 import { THEME_OPTIONS, type ExportFormat, type MandalaGrid, type ThemeId } from '../types/grid'
 import { CURATED_QUOTES, type EmptySlotFill } from '../data/quotes'
+import { focusCount } from '../hooks/useMandalaStore'
 import { EXPORT_SPECS, exportDesktopWallpaper, exportPhoneWallpaper, printA4Pdf } from '../utils/exportCanvas'
-import { ExportCanvasFrame, OffscreenFrame, PrintFrame, type ExportOptions } from './ExportCanvasFrame'
+import { ExportCanvasFrame, OffscreenFrame, PrintFrame, type ExportOptions, type PhoneLayout } from './ExportCanvasFrame'
 import { ModalShell } from './ModalShell'
 
 interface Props {
@@ -17,6 +29,12 @@ const FORMATS: { id: ExportFormat; label: string; short: string; icon: typeof Sm
   { id: 'phone', label: 'Phone Lock Screen', short: 'Phone 9:16', icon: Smartphone },
   { id: 'desktop', label: 'Desktop Wallpaper', short: 'Desktop 16:9', icon: Monitor },
   { id: 'pdf', label: 'Printable A4 PDF', short: 'A4 PDF', icon: FileText },
+]
+
+const PHONE_LAYOUTS: { id: PhoneLayout; label: string }[] = [
+  { id: 'focus', label: 'Focus Only' },
+  { id: 'pillar', label: 'Single Pillar' },
+  { id: 'full', label: 'Full Grid' },
 ]
 
 const EMPTY_FILL_MODES: { id: EmptySlotFill; label: string }[] = [
@@ -70,8 +88,11 @@ function Toggle({
 }
 
 export function ExportStudioModal({ open, onClose, grid }: Props) {
+  const starredCount = focusCount(grid)
   const [prevOpen, setPrevOpen] = useState(open)
   const [format, setFormat] = useState<ExportFormat>('phone')
+  const [phoneLayout, setPhoneLayout] = useState<PhoneLayout>(() => (starredCount > 0 ? 'focus' : 'full'))
+  const [selectedPillarIndex, setSelectedPillarIndex] = useState(0)
   const [theme, setTheme] = useState<ThemeId>(grid.theme)
   const [keepHighlights, setKeepHighlights] = useState(true)
   const [dimOthers, setDimOthers] = useState(false)
@@ -89,10 +110,14 @@ export function ExportStudioModal({ open, onClose, grid }: Props) {
     setPrevOpen(open)
     if (open) {
       setTheme(format === 'pdf' && grid.theme === 'obsidian' ? 'paper' : grid.theme)
+      setPhoneLayout(starredCount > 0 ? 'focus' : 'full')
+      setSelectedPillarIndex((idx) => (idx < grid.activePillarCount ? idx : 0))
       setDone(null)
       setError(null)
     }
   }
+
+  const safePillarIndex = Math.max(0, Math.min(grid.activePillarCount - 1, selectedPillarIndex))
 
   const pickFormat = (f: ExportFormat) => {
     setFormat(f)
@@ -108,9 +133,12 @@ export function ExportStudioModal({ open, onClose, grid }: Props) {
     emptySlotFill,
     quoteIndex,
     customNote,
+    phoneLayout,
+    selectedPillarIndex: safePillarIndex,
   }
   const spec = EXPORT_SPECS[format]
-  const hasUnusedSlots = grid.activePillarCount < 8
+  const usesGridLayout = format !== 'phone' || phoneLayout === 'full'
+  const hasUnusedSlots = usesGridLayout && grid.activePillarCount < 8
 
   /* ── scaled live preview ── */
   const boxRef = useRef<HTMLDivElement>(null)
@@ -144,8 +172,17 @@ export function ExportStudioModal({ open, onClose, grid }: Props) {
     if (!node) return
     setBusy(true)
     try {
-      if (format === 'phone') await exportPhoneWallpaper(node, grid.title)
-      else await exportDesktopWallpaper(node, grid.title)
+      if (format === 'phone') {
+        const suffix =
+          phoneLayout === 'focus'
+            ? 'focus'
+            : phoneLayout === 'pillar'
+              ? grid.pillars[safePillarIndex]?.title.trim() || `pillar-${safePillarIndex + 1}`
+              : undefined
+        await exportPhoneWallpaper(node, grid.title, suffix)
+      } else {
+        await exportDesktopWallpaper(node, grid.title)
+      }
       setDone(`${spec.width} × ${spec.height} PNG saved`)
     } catch {
       setError('Export failed. Please try again.')
@@ -205,7 +242,10 @@ export function ExportStudioModal({ open, onClose, grid }: Props) {
               </div>
             </div>
             <p className="mt-2 text-center text-[11.5px] text-muted">
-              {format === 'phone' && 'Top 26% is kept clear so your lock-screen clock never covers the grid.'}
+              {format === 'phone' &&
+                (phoneLayout === 'full'
+                  ? 'Top 26% is kept clear so your lock-screen clock never covers the grid.'
+                  : 'Top 30% is kept clear for your lock-screen clock & date, with large glanceable typography below.')}
               {format === 'desktop' && 'Centered with generous negative space for desktop icons.'}
               {format === 'pdf' && 'In the print dialog choose “Save as PDF”, A4, and enable “Background graphics”.'}
             </p>
@@ -244,6 +284,79 @@ export function ExportStudioModal({ open, onClose, grid }: Props) {
                 })}
               </div>
             </div>
+
+            {/* Phone Lock Screen Layout selector */}
+            {format === 'phone' && (
+              <div className="rounded-xl border border-line bg-cell p-3">
+                <p className="label-xs mb-2">Layout</p>
+                <div className="grid grid-cols-3 gap-1" role="radiogroup" aria-label="Phone lock screen layout">
+                  {PHONE_LAYOUTS.map((l) => {
+                    const active = phoneLayout === l.id
+                    return (
+                      <button
+                        key={l.id}
+                        id={`phone-layout-${l.id}`}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => {
+                          setPhoneLayout(l.id)
+                          setDone(null)
+                        }}
+                        className={`rounded-lg border px-1.5 py-1.5 text-[11.5px] font-semibold transition ${
+                          active
+                            ? 'border-accent/60 bg-accent/10 text-accent'
+                            : 'border-line bg-surface/60 text-muted hover:border-block/60 hover:text-ink'
+                        }`}
+                      >
+                        {l.label}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {phoneLayout === 'focus' && starredCount === 0 && (
+                  <p
+                    id="focus-layout-empty-hint"
+                    className="mt-2.5 flex items-start gap-2 rounded-lg border border-accent/30 bg-accent/[0.06] px-2.5 py-2 text-[11.5px] leading-snug text-muted"
+                  >
+                    <Star className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+                    <span>
+                      No habits are starred yet. Close Export and tap <strong className="text-ink">Focus</strong> mode to star your top habits first.
+                    </span>
+                  </p>
+                )}
+
+                {phoneLayout === 'pillar' && (
+                  <div className="mt-2.5">
+                    <p className="mb-1.5 text-[11px] font-semibold text-muted">Choose Pillar</p>
+                    <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Choose pillar to export">
+                      {grid.pillars.slice(0, grid.activePillarCount).map((pl, idx) => {
+                        const active = safePillarIndex === idx
+                        const label = pl.title.trim() || `Pillar ${idx + 1}`
+                        return (
+                          <button
+                            key={pl.id}
+                            id={`export-pillar-${idx}`}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => setSelectedPillarIndex(idx)}
+                            className={`max-w-full truncate rounded-full border px-2.5 py-1 text-[11.5px] font-semibold transition ${
+                              active
+                                ? 'border-accent/60 bg-accent/10 text-accent'
+                                : 'border-line bg-surface/60 text-muted hover:border-block/60 hover:text-ink'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div>
               <p className="label-xs mb-2">Theme</p>
@@ -328,8 +441,12 @@ export function ExportStudioModal({ open, onClose, grid }: Props) {
             )}
 
             <div className="divide-y divide-line rounded-xl border border-line bg-cell px-3.5">
-              <Toggle id="export-keep-focus" checked={keepHighlights} onChange={setKeepHighlights} label="Keep Focus Highlights" hint="Starred habits keep their accent glow" />
-              <Toggle id="export-dim" checked={dimOthers} onChange={setDimOthers} label="Dim other habits" hint="Fade non-focus habits to 30%" disabled={!keepHighlights} />
+              {!(format === 'phone' && phoneLayout === 'focus') && (
+                <>
+                  <Toggle id="export-keep-focus" checked={keepHighlights} onChange={setKeepHighlights} label="Keep Focus Highlights" hint="Starred habits keep their accent glow" />
+                  <Toggle id="export-dim" checked={dimOthers} onChange={setDimOthers} label="Dim other habits" hint="Fade non-focus habits to 30%" disabled={!keepHighlights} />
+                </>
+              )}
               <div className="py-2">
                 <Toggle id="export-subtitle" checked={showSubtitle} onChange={setShowSubtitle} label="Subtitle / year label" />
                 <AnimatePresence initial={false}>

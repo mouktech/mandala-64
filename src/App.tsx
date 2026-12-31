@@ -16,7 +16,7 @@ import {
   POS_TO_IDX,
   useMandalaStore,
 } from './hooks/useMandalaStore'
-import { useIsDesktop } from './hooks/useMediaQuery'
+import { useIsDesktop, useMediaQuery } from './hooks/useMediaQuery'
 import { TopBar } from './components/TopBar'
 import { MandalaFullGrid } from './components/MandalaFullGrid'
 import { MandalaFocusView } from './components/MandalaFocusView'
@@ -27,6 +27,8 @@ import { FillWithAIModal } from './components/FillWithAIModal'
 import { ExportStudioModal } from './components/ExportStudioModal'
 import { FeedbackModal } from './components/FeedbackModal'
 import { AboutModal } from './components/AboutModal'
+import { BackupModal } from './components/BackupModal'
+import { QuickEditModal } from './components/QuickEditModal'
 import type { TileController } from './components/HabitTile'
 
 const THEME_META: Record<ThemeId, string> = {
@@ -39,11 +41,13 @@ export default function App() {
   const store = useMandalaStore()
   const { active } = store
   const isDesktop = useIsDesktop()
+  const isMobile = useMediaQuery('(max-width: 639px)')
 
   const [view, setView] = useState<ViewMode>(() => (isDesktop ? 'full' : 'focus'))
   const [activeBlock, setActiveBlock] = useState<number>(4)
   const [direction, setDirection] = useState({ x: 0, y: 0 })
   const [editingKey, setEditingKey] = useState<string | null>(null)
+  const [quickEditKey, setQuickEditKey] = useState<string | null>(null)
   const [highlightMode, setHighlightMode] = useState(false)
   const [dimOthers, setDimOthers] = useState(false)
 
@@ -52,6 +56,7 @@ export default function App() {
   const [exportOpen, setExportOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
+  const [backupOpen, setBackupOpen] = useState(false)
 
   const [toast, setToast] = useState<string | null>(null)
   const toastTimer = useRef<number | null>(null)
@@ -69,6 +74,7 @@ export default function App() {
       prevDesktop.current = isDesktop
       setView(isDesktop ? 'full' : 'focus')
       setEditingKey(null)
+      setQuickEditKey(null)
     }
   }, [isDesktop])
 
@@ -84,6 +90,7 @@ export default function App() {
   if (prevGridId !== active.id) {
     setPrevGridId(active.id)
     setEditingKey(null)
+    setQuickEditKey(null)
     setActiveBlock(4)
   }
 
@@ -101,6 +108,7 @@ export default function App() {
       })
       setActiveBlock(next)
       setEditingKey(null)
+      setQuickEditKey(null)
     },
     [active.activePillarCount, safeActiveBlock],
   )
@@ -110,6 +118,7 @@ export default function App() {
     setActiveBlock(block)
     setView('focus')
     setEditingKey(null)
+    setQuickEditKey(null)
   }, [])
 
   const handleAddPillar = useCallback(() => {
@@ -136,9 +145,13 @@ export default function App() {
         if (cell.focusable) store.toggleCellFocus(cell)
         return
       }
+      if (isMobile) {
+        setQuickEditKey(cell.key)
+        return
+      }
       setEditingKey(cell.key)
     },
-    [highlightMode, store],
+    [highlightMode, isMobile, store],
   )
 
   const onChange = useCallback(
@@ -179,6 +192,8 @@ export default function App() {
 
   /* ── contextual habit suggestions for the currently edited habit tile ── */
   const editingCell = useMemo(() => cellFromKey(active, editingKey), [active, editingKey])
+  const quickEditCell = useMemo(() => cellFromKey(active, quickEditKey), [active, quickEditKey])
+
   const suggestionContext = useMemo(() => {
     if (!editingCell || editingCell.kind !== 'habit') return { label: '', items: [] as string[] }
     const pillar = active.pillars[editingCell.pillarIndex]
@@ -187,6 +202,14 @@ export default function App() {
     return { label: pillar.title.trim(), items: getSuggestions(pillar.title, used, 5) }
   }, [active, editingCell])
 
+  const quickEditSuggestions = useMemo(() => {
+    if (!quickEditCell || quickEditCell.kind !== 'habit') return [] as string[]
+    const pillar = active.pillars[quickEditCell.pillarIndex]
+    if (!pillar || !pillar.title.trim()) return [] as string[]
+    const used = pillar.habits.slice(0, active.habitsPerPillar).map((h) => h.text)
+    return getSuggestions(pillar.title, used, 5)
+  }, [active, quickEditCell])
+
   const pickSuggestion = useCallback(
     (text: string) => {
       if (!editingCell) return
@@ -194,6 +217,16 @@ export default function App() {
       setEditingKey(null)
     },
     [editingCell, store],
+  )
+
+  const handleQuickEditSave = useCallback(
+    (cell: CellRef, text: string, nextFocus: boolean) => {
+      store.setCellText(cell, text)
+      if (cell.focusable && nextFocus !== cell.isFocus) {
+        store.toggleCellFocus(cell)
+      }
+    },
+    [store],
   )
 
   const totalFocus = useMemo(() => focusCount(active), [active])
@@ -273,11 +306,15 @@ export default function App() {
         onViewChange={(v) => {
           setView(v)
           setEditingKey(null)
+          setQuickEditKey(null)
         }}
         highlightMode={highlightMode}
         onHighlightMode={(v) => {
           setHighlightMode(v)
-          if (v) setEditingKey(null)
+          if (v) {
+            setEditingKey(null)
+            setQuickEditKey(null)
+          }
         }}
         dimOthers={dimOthers}
         onDimOthers={setDimOthers}
@@ -287,12 +324,13 @@ export default function App() {
         onOpenExport={() => setExportOpen(true)}
         onOpenAbout={() => setAboutOpen(true)}
         onOpenFeedback={() => setFeedbackOpen(true)}
+        onOpenBackup={() => setBackupOpen(true)}
         onToast={showToast}
       />
 
       <main className="mx-auto flex w-full max-w-[1680px] flex-1 flex-col items-center justify-center px-3 py-3 sm:px-6 sm:py-4">
         <AnimatePresence mode="wait">
-          {/* ─── FULL / OVERVIEW VIEW (Desktop primary + Mobile Bird's-Eye) ─── */}
+          {/* ─── FULL / OVERVIEW VIEW (Desktop primary + Mobile Overview) ─── */}
           {view === 'full' && (
             <motion.section
               key={`full-${active.id}`}
@@ -307,7 +345,9 @@ export default function App() {
                   className="flex w-full items-center justify-between gap-2 px-0.5"
                   style={{ maxWidth: 'min(calc(100vw - 24px), calc(100dvh - 240px), 620px)' }}
                 >
-                  <p className="label-xs">Overview · Tap any block to zoom in</p>
+                  <p className="label-xs">
+                    {isMobile ? 'Overview · Tap any cell to edit' : 'Overview · Tap any block to zoom in'}
+                  </p>
                   <span className="text-[11.5px] font-semibold tabular-nums text-muted">
                     {progress.filled}/{progress.total}
                   </span>
@@ -317,7 +357,7 @@ export default function App() {
               <MandalaFullGrid
                 grid={active}
                 controller={controller}
-                interaction={isDesktop ? 'edit' : 'navigate'}
+                interaction={isDesktop || isMobile ? 'edit' : 'navigate'}
                 activeBlock={safeActiveBlock}
                 onZoomBlock={zoomBlock}
                 onAddPillar={handleAddPillar}
@@ -404,8 +444,8 @@ export default function App() {
                   className="w-full"
                 />
 
-                {/* Inline suggestion bar on mobile/tablet */}
-                {!isDesktop && suggestionContext.items.length > 0 && (
+                {/* Inline suggestion bar on tablet (mobile uses QuickEditModal suggestions) */}
+                {!isDesktop && !isMobile && suggestionContext.items.length > 0 && (
                   <HabitSuggestionsBar
                     context={suggestionContext.label}
                     suggestions={suggestionContext.items}
@@ -485,9 +525,21 @@ export default function App() {
         open={aboutOpen}
         onClose={() => setAboutOpen(false)}
         onOpenFeedback={() => setFeedbackOpen(true)}
+        onOpenBackup={() => setBackupOpen(true)}
       />
 
       <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} onToast={showToast} />
+
+      <BackupModal open={backupOpen} onClose={() => setBackupOpen(false)} store={store} onToast={showToast} />
+
+      <QuickEditModal
+        cell={quickEditCell}
+        pillarTitle={quickEditCell && quickEditCell.pillarIndex >= 0 ? active.pillars[quickEditCell.pillarIndex]?.title : undefined}
+        suggestions={quickEditSuggestions}
+        onSave={handleQuickEditSave}
+        onClose={() => setQuickEditKey(null)}
+        onZoomBlock={view === 'full' ? zoomBlock : undefined}
+      />
 
       {/* Subtle toast */}
       <AnimatePresence>

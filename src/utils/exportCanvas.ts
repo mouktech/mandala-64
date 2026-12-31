@@ -64,9 +64,10 @@ async function renderPngBlob(node: HTMLElement, format: 'phone' | 'desktop'): Pr
   return blob
 }
 
-export async function exportPhoneWallpaper(node: HTMLElement, title: string) {
+export async function exportPhoneWallpaper(node: HTMLElement, title: string, suffix?: string) {
   const blob = await renderPngBlob(node, 'phone')
-  downloadBlob(blob, `${slugify(title)}-phone-1170x2532.png`)
+  const tag = suffix ? `-${slugify(suffix)}` : ''
+  downloadBlob(blob, `${slugify(title)}-phone${tag}-1170x2532.png`)
 }
 
 export async function exportDesktopWallpaper(node: HTMLElement, title: string) {

@@ -11,6 +11,8 @@ import {
 } from '../hooks/useMandalaStore'
 import { EXPORT_SPECS } from '../utils/exportCanvas'
 
+export type PhoneLayout = 'full' | 'focus' | 'pillar'
+
 export interface ExportOptions {
   theme: ThemeId
   keepHighlights: boolean
@@ -19,6 +21,8 @@ export interface ExportOptions {
   emptySlotFill: EmptySlotFill
   quoteIndex: number
   customNote: string
+  phoneLayout?: PhoneLayout
+  selectedPillarIndex?: number
 }
 
 interface FrameProps extends ExportOptions {
@@ -473,15 +477,351 @@ const baseFrame = (w: number, h: number): React.CSSProperties => ({
   flexShrink: 0,
 })
 
+/* ───────────── Readable Phone Lock Screen Layouts (1170 × 2532) ───────────── */
+
+function PhoneFocusOnlyFrame({ grid, opts, width, height }: { grid: MandalaGrid; opts: ExportOptions; width: number; height: number }) {
+  const starred: { text: string; pillar: string }[] = []
+  for (let p = 0; p < grid.activePillarCount; p++) {
+    const pillarTitle = grid.pillars[p].title.trim() || `Pillar ${p + 1}`
+    for (let h = 0; h < grid.habitsPerPillar; h++) {
+      const hb = grid.pillars[p].habits[h]
+      if (hb.isFocus) {
+        starred.push({
+          text: hb.text.trim() || `Habit ${h + 1}`,
+          pillar: pillarTitle,
+        })
+      }
+    }
+  }
+
+  const goalText = grid.centerGoal.trim() || grid.title
+  const useTwoCols = starred.length >= 8
+  const visible = starred.slice(0, 14)
+  const overflow = starred.length - visible.length
+  const habitFont = useTwoCols ? 42 : starred.length <= 4 ? 54 : starred.length <= 6 ? 48 : 44
+  const pillarFont = useTwoCols ? 23 : 26
+  const cardPad = useTwoCols ? '30px 28px' : starred.length <= 4 ? '40px 44px' : '32px 40px'
+
+  return (
+    <div
+      data-phone-layout="focus"
+      style={{
+        position: 'absolute',
+        top: Math.round(height * 0.3),
+        left: 0,
+        right: 0,
+        bottom: 96,
+        padding: '0 88px',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        width,
+        boxSizing: 'border-box',
+      }}
+    >
+      {/* Header: optional subtitle + large Core Goal */}
+      <div style={{ textAlign: 'center', maxWidth: 960, marginBottom: 56 }}>
+        {opts.subtitle && (
+          <div
+            style={{
+              fontSize: 24,
+              fontWeight: 700,
+              letterSpacing: '0.34em',
+              textTransform: 'uppercase',
+              color: 'rgb(var(--accent))',
+              marginBottom: 20,
+            }}
+          >
+            {opts.subtitle}
+          </div>
+        )}
+        <div
+          style={{
+            fontFamily: '"Instrument Serif", Georgia, serif',
+            fontSize: goalText.length > 34 ? 72 : 84,
+            lineHeight: 1.06,
+            letterSpacing: '-0.015em',
+            color: 'rgb(var(--ink))',
+          }}
+        >
+          {goalText}
+        </div>
+        <div
+          style={{
+            width: 84,
+            height: 5,
+            borderRadius: 99,
+            background: 'rgb(var(--accent))',
+            margin: '32px auto 0',
+            boxShadow: '0 0 24px rgb(var(--accent) / var(--glow))',
+          }}
+        />
+      </div>
+
+      {/* Starred focus habits list or clean empty-state preview */}
+      {visible.length === 0 ? (
+        <div
+          style={{
+            width: '100%',
+            marginTop: 40,
+            padding: '72px 60px',
+            borderRadius: 28,
+            border: '2px solid rgb(var(--line))',
+            background: 'rgb(var(--cell))',
+            textAlign: 'center',
+          }}
+        >
+          <div style={{ fontSize: 44, fontWeight: 700, color: 'rgb(var(--ink))', marginBottom: 20 }}>
+            No focus habits starred yet
+          </div>
+          <div style={{ fontSize: 30, lineHeight: 1.45, color: 'rgb(var(--muted))' }}>
+            Toggle Focus Mode and star your top habits to feature them here in large, glanceable lock-screen typography.
+          </div>
+        </div>
+      ) : (
+        <div
+          style={{
+            width: '100%',
+            display: 'grid',
+            gridTemplateColumns: useTwoCols ? 'repeat(2, minmax(0, 1fr))' : '1fr',
+            gap: useTwoCols ? 22 : starred.length <= 5 ? 26 : 20,
+          }}
+        >
+          {visible.map((item, i) => (
+            <div
+              key={i}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: useTwoCols ? 20 : 28,
+                padding: cardPad,
+                borderRadius: 24,
+                background: 'rgb(var(--cell))',
+                border: '2px solid rgb(var(--line))',
+                boxShadow: '0 14px 36px -22px rgb(0 0 0 / 0.45)',
+              }}
+            >
+              <span
+                style={{
+                  width: useTwoCols ? 16 : 20,
+                  height: useTwoCols ? 16 : 20,
+                  borderRadius: 999,
+                  background: 'rgb(var(--accent))',
+                  boxShadow: '0 0 18px rgb(var(--accent) / var(--glow))',
+                  flexShrink: 0,
+                }}
+              />
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div
+                  style={{
+                    fontSize: habitFont,
+                    fontWeight: 700,
+                    lineHeight: 1.18,
+                    letterSpacing: '-0.015em',
+                    color: 'rgb(var(--ink))',
+                    overflowWrap: 'break-word',
+                  }}
+                >
+                  {item.text}
+                </div>
+                <div
+                  style={{
+                    marginTop: 8,
+                    fontSize: pillarFont,
+                    fontWeight: 600,
+                    letterSpacing: '0.12em',
+                    textTransform: 'uppercase',
+                    color: 'rgb(var(--muted))',
+                  }}
+                >
+                  {item.pillar}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {overflow > 0 && (
+        <div
+          style={{
+            marginTop: 28,
+            fontSize: 24,
+            fontWeight: 600,
+            letterSpacing: '0.14em',
+            textTransform: 'uppercase',
+            color: 'rgb(var(--muted))',
+          }}
+        >
+          +{overflow} more focus habit{overflow === 1 ? '' : 's'}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function PhoneSinglePillarFrame({ grid, opts, width, height }: { grid: MandalaGrid; opts: ExportOptions; width: number; height: number }) {
+  const safeIdx = Math.max(0, Math.min(grid.activePillarCount - 1, opts.selectedPillarIndex ?? 0))
+  const pillar = grid.pillars[safeIdx]
+  const pillarTitle = pillar.title.trim() || `Pillar ${safeIdx + 1}`
+  const goalLabel = grid.centerGoal.trim() || grid.title
+  const habits = pillar.habits.slice(0, grid.habitsPerPillar)
+  const count = habits.length
+  const habitFont = count <= 4 ? 54 : count <= 6 ? 48 : 44
+  const rowPad = count <= 4 ? '44px 44px' : count <= 6 ? '34px 42px' : '26px 40px'
+  const rowGap = count <= 5 ? 24 : 18
+
+  return (
+    <div
+      data-phone-layout="pillar"
+      style={{
+        position: 'absolute',
+        top: Math.round(height * 0.3),
+        left: 0,
+        right: 0,
+        bottom: 96,
+        padding: '0 88px',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        width,
+        boxSizing: 'border-box',
+      }}
+    >
+      {/* Header: Core Goal + optional subtitle, then large Pillar Title */}
+      <div style={{ textAlign: 'center', maxWidth: 960, marginBottom: 52 }}>
+        <div
+          style={{
+            fontSize: 24,
+            fontWeight: 700,
+            letterSpacing: '0.24em',
+            textTransform: 'uppercase',
+            color: 'rgb(var(--muted))',
+            marginBottom: 16,
+          }}
+        >
+          {opts.subtitle ? `${goalLabel}  ·  ${opts.subtitle}` : goalLabel}
+        </div>
+        <div
+          style={{
+            fontFamily: '"Instrument Serif", Georgia, serif',
+            fontSize: 92,
+            lineHeight: 1.04,
+            letterSpacing: '-0.015em',
+            color: 'rgb(var(--accent))',
+          }}
+        >
+          {pillarTitle}
+        </div>
+        <div
+          style={{
+            width: 84,
+            height: 5,
+            borderRadius: 99,
+            background: 'rgb(var(--accent) / 0.7)',
+            margin: '28px auto 0',
+          }}
+        />
+      </div>
+
+      {/* Crisp, full-width habit rows */}
+      <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: rowGap }}>
+        {habits.map((hb, i) => {
+          const isFocus = opts.keepHighlights && hb.isFocus
+          const isDim = opts.keepHighlights && opts.dimOthers && !hb.isFocus
+          const text = hb.text.trim()
+          return (
+            <div
+              key={hb.id}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 32,
+                padding: rowPad,
+                borderRadius: 24,
+                background: isFocus ? 'rgb(var(--accent) / var(--tint))' : 'rgb(var(--cell))',
+                border: isFocus ? '2.5px solid rgb(var(--accent))' : '2px solid rgb(var(--line))',
+                boxShadow: isFocus
+                  ? '0 0 28px rgb(var(--accent) / calc(var(--glow) * 0.75))'
+                  : '0 12px 30px -20px rgb(0 0 0 / 0.4)',
+                opacity: isDim ? 0.32 : 1,
+              }}
+            >
+              <span
+                style={{
+                  fontSize: 28,
+                  fontWeight: 800,
+                  fontVariantNumeric: 'tabular-nums',
+                  color: isFocus ? 'rgb(var(--accent))' : 'rgb(var(--muted))',
+                  width: 44,
+                  textAlign: 'right',
+                  flexShrink: 0,
+                }}
+              >
+                {String(i + 1).padStart(2, '0')}
+              </span>
+              <div
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  fontSize: habitFont,
+                  fontWeight: isFocus ? 750 : 650,
+                  lineHeight: 1.18,
+                  letterSpacing: '-0.015em',
+                  color: text ? 'rgb(var(--ink))' : 'rgb(var(--muted))',
+                  opacity: text ? 1 : 0.45,
+                  overflowWrap: 'break-word',
+                }}
+              >
+                {text || `Habit ${i + 1}`}
+              </div>
+              {isFocus && (
+                <span
+                  style={{
+                    width: 18,
+                    height: 18,
+                    borderRadius: 999,
+                    background: 'rgb(var(--accent))',
+                    boxShadow: '0 0 16px rgb(var(--accent) / var(--glow))',
+                    flexShrink: 0,
+                  }}
+                />
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 export function ExportCanvasFrame({ grid, format, ref, ...opts }: FrameProps) {
   const { width, height } = EXPORT_SPECS[format]
 
   if (format === 'phone') {
+    const layout = opts.phoneLayout ?? 'full'
+    if (layout === 'focus') {
+      return (
+        <div ref={ref} data-theme={opts.theme} style={baseFrame(width, height)}>
+          <PhoneFocusOnlyFrame grid={grid} opts={opts} width={width} height={height} />
+        </div>
+      )
+    }
+    if (layout === 'pillar') {
+      return (
+        <div ref={ref} data-theme={opts.theme} style={baseFrame(width, height)}>
+          <PhoneSinglePillarFrame grid={grid} opts={opts} width={width} height={height} />
+        </div>
+      )
+    }
     const gridSize = 1050
     return (
       <div ref={ref} data-theme={opts.theme} style={baseFrame(width, height)}>
         {/* ~26% top safe area keeps the lock-screen clock clear of the grid */}
-        <div style={{ position: 'absolute', top: Math.round(height * 0.26), left: 0, right: 0, display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+        <div
+          data-phone-layout="full"
+          style={{ position: 'absolute', top: Math.round(height * 0.26), left: 0, right: 0, display: 'flex', flexDirection: 'column', alignItems: 'center' }}
+        >
           <ExportGrid grid={grid} size={gridSize} opts={opts} />
           <div style={{ marginTop: 76, textAlign: 'center', maxWidth: 960, padding: '0 40px' }}>
             <div style={{ fontFamily: '"Instrument Serif", Georgia, serif', fontSize: 66, lineHeight: 1.05, letterSpacing: '-0.01em' }}>{grid.title}</div>

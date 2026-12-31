@@ -549,27 +549,31 @@ export function useMandalaStore() {
   }, [])
 
   const exportBackup = useCallback(() => {
-    const payload = { app: 'mandala-chart', version: 2, exportedAt: new Date().toISOString(), grids }
+    const payload = {
+      app: 'mandala-64',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      activeId,
+      grids,
+    }
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `mandala-backup-${new Date().toISOString().slice(0, 10)}.json`
+    a.download = `mandala-64-backup-${new Date().toISOString().slice(0, 10)}.json`
+    document.body.appendChild(a)
     a.click()
+    a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }, [grids])
+  }, [grids, activeId])
 
-  const importBackup = useCallback((text: string): number => {
-    const parsed = JSON.parse(text)
-    const list: unknown[] = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.grids) ? parsed.grids : [parsed]
-    const incoming = list.map(normalizeGrid).filter(Boolean) as MandalaGrid[]
-    if (!incoming.length) throw new Error('No grids found in file')
-    setState((s) => {
-      const ids = new Set(s.grids.map((g) => g.id))
-      const fresh = incoming.map((g) => (ids.has(g.id) ? { ...g, id: uid() } : g))
-      return { grids: [...fresh, ...s.grids], activeId: fresh[0].id }
-    })
-    return incoming.length
+  const restoreBackup = useCallback((incomingGrids: MandalaGrid[], incomingActiveId?: string) => {
+    if (!incomingGrids.length) return
+    const nextActiveId =
+      incomingActiveId && incomingGrids.some((g) => g.id === incomingActiveId)
+        ? incomingActiveId
+        : incomingGrids[0].id
+    setState({ grids: incomingGrids, activeId: nextActiveId })
   }, [])
 
   return {
@@ -581,7 +585,7 @@ export function useMandalaStore() {
     duplicateGrid,
     deleteGrid,
     exportBackup,
-    importBackup,
+    restoreBackup,
     setCellText,
     toggleCellFocus,
     setTheme,
@@ -590,6 +594,70 @@ export function useMandalaStore() {
     removePillar,
     applyAIFill,
   }
+}
+
+export interface ParsedBackup {
+  grids: MandalaGrid[]
+  activeId: string
+  exportedAt?: string
+}
+
+function isValidRawGrid(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object') return false
+  const r = raw as Record<string, unknown>
+  if (!Array.isArray(r.pillars) || r.pillars.length === 0) return false
+  const hasValidPillar = r.pillars.some(
+    (p) =>
+      p &&
+      typeof p === 'object' &&
+      ('title' in (p as Record<string, unknown>) || Array.isArray((p as Record<string, unknown>).habits)),
+  )
+  return hasValidPillar && (typeof r.title === 'string' || typeof r.centerGoal === 'string')
+}
+
+/** Validates a JSON backup string strictly before any overwrite occurs. */
+export function parseBackupFile(text: string): { ok: true; data: ParsedBackup } | { ok: false; error: string } {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return { ok: false, error: 'Invalid JSON file. Please choose an unmodified Mandala 64 .json backup.' }
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    return { ok: false, error: 'This file does not contain a valid Mandala 64 backup.' }
+  }
+
+  const obj = parsed as Record<string, unknown>
+  let rawList: unknown[]
+  let preferredActiveId: string | undefined
+  let exportedAt: string | undefined
+
+  if (Array.isArray(parsed)) {
+    rawList = parsed
+  } else if (Array.isArray(obj.grids)) {
+    rawList = obj.grids
+    if (typeof obj.activeId === 'string') preferredActiveId = obj.activeId
+    if (typeof obj.exportedAt === 'string') exportedAt = obj.exportedAt
+  } else if (isValidRawGrid(parsed)) {
+    rawList = [parsed]
+  } else {
+    return { ok: false, error: 'Unrecognized backup format. Expected a Mandala 64 backup with saved grids and pillars.' }
+  }
+
+  if (!rawList.length || !rawList.every(isValidRawGrid)) {
+    return { ok: false, error: 'Backup appears corrupted or incomplete (missing valid pillars/habits).' }
+  }
+
+  const normalized = rawList.map(normalizeGrid).filter(Boolean) as MandalaGrid[]
+  if (!normalized.length) {
+    return { ok: false, error: 'No valid charts were found in this backup file.' }
+  }
+
+  const activeId =
+    preferredActiveId && normalized.some((g) => g.id === preferredActiveId) ? preferredActiveId : normalized[0].id
+
+  return { ok: true, data: { grids: normalized, activeId, exportedAt } }
 }
 
 export type MandalaStore = ReturnType<typeof useMandalaStore>

@@ -5,11 +5,11 @@ import {
   Check,
   ChevronDown,
   Copy,
-  Download,
   Eye,
   EyeOff,
   Grid2x2,
   Grid3x3,
+  HardDrive,
   Info,
   MessageSquare,
   Minus,
@@ -20,7 +20,6 @@ import {
   Sparkles,
   Star,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react'
 import { SIZE_PRESETS, THEME_OPTIONS, type ViewMode } from '../types/grid'
@@ -41,6 +40,7 @@ interface Props {
   onOpenExport: () => void
   onOpenAbout: () => void
   onOpenFeedback: () => void
+  onOpenBackup: () => void
   onToast: (msg: string) => void
 }
 
@@ -184,12 +184,11 @@ function SizeBadge({ pillars, habits }: { pillars: number; habits: number }) {
 
 /* ───────────────────────── Grid switcher ───────────────────────── */
 
-function GridSwitcher({ store, onNewGrid, onToast }: Pick<Props, 'store' | 'onNewGrid' | 'onToast'>) {
+function GridSwitcher({ store, onNewGrid, onOpenBackup, onToast }: Pick<Props, 'store' | 'onNewGrid' | 'onOpenBackup' | 'onToast'>) {
   const [open, setOpen] = useState(false)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
   const ref = useRef<HTMLDivElement>(null)
-  const fileRef = useRef<HTMLInputElement>(null)
   const isSm = useMediaQuery('(min-width: 640px)')
 
   const close = () => {
@@ -206,19 +205,6 @@ function GridSwitcher({ store, onNewGrid, onToast }: Pick<Props, 'store' | 'onNe
   const commitRename = () => {
     if (renaming && draft.trim()) store.renameGrid(renaming, draft.trim())
     setRenaming(null)
-  }
-
-  const onImport = async (file?: File) => {
-    if (!file) return
-    try {
-      const n = store.importBackup(await file.text())
-      onToast(`Imported ${n} grid${n === 1 ? '' : 's'}`)
-      close()
-    } catch {
-      onToast('That file isn’t a valid Mandala backup')
-    } finally {
-      if (fileRef.current) fileRef.current.value = ''
-    }
   }
 
   return (
@@ -350,15 +336,17 @@ function GridSwitcher({ store, onNewGrid, onToast }: Pick<Props, 'store' | 'onNe
           >
             <Plus className="h-4 w-4 text-accent" /> New Grid & Examples
           </button>
-          <div className="grid grid-cols-2 gap-1">
-            <button type="button" className="btn btn-ghost justify-start" onClick={() => store.exportBackup()}>
-              <Download className="h-4 w-4" /> Backup JSON
-            </button>
-            <button type="button" className="btn btn-ghost justify-start" onClick={() => fileRef.current?.click()}>
-              <Upload className="h-4 w-4" /> Import JSON
-            </button>
-          </div>
-          <input ref={fileRef} type="file" accept="application/json,.json" className="hidden" onChange={(e) => onImport(e.target.files?.[0])} />
+          <button
+            type="button"
+            id="open-backup-btn"
+            className="btn btn-ghost w-full justify-start"
+            onClick={() => {
+              close()
+              onOpenBackup()
+            }}
+          >
+            <HardDrive className="h-4 w-4" /> Backup & Restore (.json)
+          </button>
         </div>
       </ResponsivePopover>
     </div>
@@ -623,7 +611,7 @@ export function TopBar(props: Props) {
 
         {/* Grid switcher */}
         <div className="order-2 min-w-0 flex-1 lg:flex-initial">
-          <GridSwitcher store={store} onNewGrid={props.onNewGrid} onToast={props.onToast} />
+          <GridSwitcher store={store} onNewGrid={props.onNewGrid} onOpenBackup={props.onOpenBackup} onToast={props.onToast} />
         </div>
 
         {/* Primary actions */}

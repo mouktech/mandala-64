@@ -167,7 +167,7 @@ export function MandalaFullGrid({
           onClick={() => onZoomBlock(blockId)}
           title={`Focus on “${label}”`}
           aria-label={`Open ${label} in Focus view`}
-          className="absolute right-1.5 top-1.5 z-20 grid h-6 w-6 translate-y-0.5 place-items-center rounded-md border border-line bg-raised/95 text-muted opacity-0 shadow-lg backdrop-blur transition-all duration-200 hover:border-block hover:text-ink focus-visible:opacity-100 group-hover/block:translate-y-0 group-hover/block:opacity-100"
+          className="absolute right-1.5 top-1.5 z-20 hidden h-6 w-6 translate-y-0.5 place-items-center rounded-md border border-line bg-raised/95 text-muted opacity-0 shadow-lg backdrop-blur transition-all duration-200 hover:border-block hover:text-ink focus-visible:opacity-100 group-hover/block:translate-y-0 group-hover/block:opacity-100 lg:grid"
         >
           <Maximize2 className="h-3 w-3" strokeWidth={2.25} />
         </button>
