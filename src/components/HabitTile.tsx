@@ -1,6 +1,8 @@
 import { memo, useEffect, useRef } from 'react'
-import { Plus, Star } from 'lucide-react'
+import { GripVertical, Plus, Star } from 'lucide-react'
 import type { CellRef } from '../types/grid'
+import type { ActiveDrag, DragPayload } from '../hooks/useDragReorder'
+import type { ReorderTarget } from './ReorderModal'
 
 const MAX_TILE_CHARS = 80
 const COUNTER_THRESHOLD = 55
@@ -10,11 +12,14 @@ export interface TileController {
   editingKey: string | null
   highlightMode: boolean
   dimOthers: boolean
+  activeDrag: ActiveDrag | null
   onActivate: (cell: CellRef) => void
   onChange: (cell: CellRef, text: string) => void
   onDone: (cell: CellRef) => void
   onNavigate: (cell: CellRef, dir: 1 | -1) => void
   onToggleFocus: (cell: CellRef) => void
+  onStartDrag: (payload: DragPayload, e: React.PointerEvent, onTap?: () => void) => void
+  onOpenReorder: (target: Exclude<ReorderTarget, null>) => void
 }
 
 interface HabitTileProps {
@@ -23,15 +28,54 @@ interface HabitTileProps {
   controller: TileController
   /** When false the tile is purely visual (e.g. tablet Bird's-Eye navigation mode). */
   interactive?: boolean
+  /** Enables pillar drag handle directly on Center Hub pillar tiles in Focus/Core view. */
+  draggablePillar?: boolean
   className?: string
 }
 
-function HabitTileBase({ cell, size, controller, interactive = true, className = '' }: HabitTileProps) {
+function HabitTileBase({
+  cell,
+  size,
+  controller,
+  interactive = true,
+  draggablePillar = false,
+  className = '',
+}: HabitTileProps) {
   const editing = interactive && controller.editingKey === cell.key
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const empty = !cell.text.trim()
   const dim = controller.dimOthers && cell.kind === 'habit' && !cell.isFocus
   const charCount = cell.text.length
+
+  const drag = controller.activeDrag
+  const isHabitDragSource =
+    drag?.payload.type === 'habit' &&
+    cell.kind === 'habit' &&
+    drag.payload.pillarIndex === cell.pillarIndex &&
+    drag.payload.habitIndex === cell.habitIndex
+  const isPillarDragSource =
+    draggablePillar &&
+    drag?.payload.type === 'pillar' &&
+    cell.kind === 'pillar' &&
+    drag.payload.pillarIndex === cell.pillarIndex
+  const isDragSource = isHabitDragSource || isPillarDragSource
+
+  const isHabitDropTarget =
+    drag?.hover?.type === 'habit' &&
+    cell.kind === 'habit' &&
+    drag.hover.pillarIndex === cell.pillarIndex &&
+    drag.hover.habitIndex === cell.habitIndex
+  const isPillarDropTarget =
+    draggablePillar &&
+    drag?.hover?.type === 'pillar' &&
+    cell.kind === 'pillar' &&
+    drag.hover.pillarIndex === cell.pillarIndex
+  const isDropTarget = isHabitDropTarget || isPillarDropTarget
+  const isCrossPillarSwap =
+    isHabitDropTarget &&
+    drag?.payload.type === 'habit' &&
+    drag.payload.pillarIndex !== cell.pillarIndex &&
+    !empty
 
   useEffect(() => {
     if (!editing) return
@@ -51,6 +95,8 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
     cell.isFocus ? 'tile-focus' : '',
     dim && !editing ? 'tile-dim' : '',
     editing ? 'tile-editing' : '',
+    isDragSource ? 'opacity-40 scale-[0.97]' : '',
+    isDropTarget ? 'ring-2 ring-inset ring-accent !bg-accent/15 z-10' : '',
     interactive ? (controller.highlightMode && cell.focusable ? 'cursor-crosshair' : 'cursor-text') : '',
     interactive && !editing && cell.kind === 'habit' ? 'hover:bg-ink/[0.04]' : '',
     className,
@@ -58,6 +104,13 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
 
   const showPlaceholder = empty && !editing
   const showInteractiveStar = interactive && cell.focusable && !empty
+  const showHabitHandle = interactive && !editing && cell.kind === 'habit'
+  const showPillarHandle = interactive && !editing && draggablePillar && cell.kind === 'pillar'
+
+  const dragHandleLabel =
+    cell.kind === 'habit'
+      ? `Drag or press Enter to reorder habit ${cell.text.trim() || cell.placeholder}`
+      : `Drag or press Enter to reorder pillar ${cell.text.trim() || cell.placeholder}`
 
   return (
     <div
@@ -66,6 +119,10 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
       aria-label={interactive ? `${cell.kind} ${cell.text || cell.placeholder}${cell.isFocus ? ', focus habit' : ''}` : undefined}
       aria-pressed={cell.focusable && controller.highlightMode ? cell.isFocus : undefined}
       data-cell={cell.key}
+      data-drop-habit={cell.kind === 'habit' ? `${cell.pillarIndex}:${cell.habitIndex}` : undefined}
+      data-drop-occupied={cell.kind === 'habit' ? (empty ? '0' : '1') : undefined}
+      data-drop-pillar={draggablePillar && cell.kind === 'pillar' ? String(cell.pillarIndex) : undefined}
+      data-drop-active={isDropTarget ? 'true' : undefined}
       className={classes}
       onClick={interactive && !editing ? () => controller.onActivate(cell) : undefined}
       onKeyDown={
@@ -103,35 +160,108 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
         />
       ) : showPlaceholder ? (
         size === 'lg' ? (
-          <span
-            className={`flex flex-col items-center gap-1 transition-opacity ${
-              cell.kind === 'center' ? 'opacity-85 group-hover/tile:opacity-100' : 'opacity-45 group-hover/tile:opacity-75'
-            }`}
-          >
-            {cell.kind !== 'center' && <Plus className="h-[1.05em] w-[1.05em]" strokeWidth={2.25} />}
-            <span className="tile-text px-1 text-[0.82em] font-medium">{cell.placeholder}</span>
+          <span className="flex flex-col items-center gap-1 text-muted/45 transition-colors group-hover/tile:text-muted/85">
+            {cell.kind === 'habit' && <Plus className="h-3.5 w-3.5" strokeWidth={1.75} />}
+            <span className="tile-text text-[0.78em] font-medium">{cell.placeholder}</span>
           </span>
-        ) : size === 'md' ? (
+        ) : (
           <span
-            className={`tile-text px-1 font-medium transition-opacity ${
-              cell.kind === 'center' ? 'opacity-90' : 'opacity-40 group-hover/tile:opacity-75'
+            className={`tile-text transition-opacity ${
+              cell.kind === 'center'
+                ? 'text-on-accent/85'
+                : cell.kind === 'pillar'
+                  ? 'opacity-45 group-hover/tile:opacity-80'
+                  : 'text-muted/35 opacity-60 group-hover/tile:opacity-90'
             }`}
           >
             {cell.placeholder}
           </span>
-        ) : cell.kind === 'center' ? (
-          <span className="tile-text px-0.5 font-semibold opacity-90">{cell.placeholder}</span>
-        ) : cell.kind === 'pillar' ? (
-          <span className="tile-text opacity-45 group-hover/tile:opacity-75">{cell.placeholder}</span>
-        ) : (
-          <Plus
-            className="h-[1.3em] w-[1.3em] opacity-0 transition-opacity group-hover/tile:opacity-40"
-            strokeWidth={2}
-            aria-hidden
-          />
         )
       ) : (
         <span className="tile-text">{cell.text}</span>
+      )}
+
+      {/* Drop target badge (Swap / Move) */}
+      {isDropTarget && (
+        <span className="pointer-events-none absolute bottom-1 right-1 z-20 rounded bg-accent px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-on-accent shadow">
+          {isCrossPillarSwap ? 'Swap' : 'Move'}
+        </span>
+      )}
+
+      {/* Dedicated top-left Drag / Reorder handle (touch-action: none prevents mobile scroll during drag) */}
+      {(showHabitHandle || showPillarHandle) && (
+        <button
+          type="button"
+          data-drag-handle={
+            showHabitHandle ? `habit-${cell.pillarIndex}-${cell.habitIndex}` : `pillar-${cell.pillarIndex}`
+          }
+          aria-label={dragHandleLabel}
+          title="Drag to reorder (or click for Move options)"
+          onClick={(e) => {
+            e.stopPropagation()
+          }}
+          onPointerDown={(e) => {
+            if (showHabitHandle) {
+              controller.onStartDrag(
+                {
+                  type: 'habit',
+                  pillarIndex: cell.pillarIndex,
+                  habitIndex: cell.habitIndex,
+                  label: cell.text.trim() || cell.placeholder,
+                  isFocus: cell.isFocus,
+                },
+                e,
+                () =>
+                  controller.onOpenReorder({
+                    type: 'habit',
+                    pillarIndex: cell.pillarIndex,
+                    habitIndex: cell.habitIndex,
+                  }),
+              )
+            } else {
+              controller.onStartDrag(
+                {
+                  type: 'pillar',
+                  pillarIndex: cell.pillarIndex,
+                  label: cell.text.trim() || cell.placeholder,
+                },
+                e,
+                () =>
+                  controller.onOpenReorder({
+                    type: 'pillar',
+                    pillarIndex: cell.pillarIndex,
+                  }),
+              )
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              e.stopPropagation()
+              if (showHabitHandle) {
+                controller.onOpenReorder({
+                  type: 'habit',
+                  pillarIndex: cell.pillarIndex,
+                  habitIndex: cell.habitIndex,
+                })
+              } else {
+                controller.onOpenReorder({
+                  type: 'pillar',
+                  pillarIndex: cell.pillarIndex,
+                })
+              }
+            }
+          }}
+          className={`absolute z-10 grid touch-none cursor-grab place-items-center rounded-md text-muted/65 transition-all duration-150 hover:bg-raised/90 hover:text-ink active:cursor-grabbing focus-visible:opacity-100 ${
+            size === 'sm'
+              ? 'left-0.5 top-0.5 h-5 w-5 opacity-0 group-hover/tile:opacity-100'
+              : size === 'md'
+                ? 'left-0.5 top-0.5 h-6 w-6 opacity-45 lg:opacity-0 lg:group-hover/tile:opacity-100'
+                : 'left-1.5 top-1.5 h-7 w-7 opacity-60 lg:opacity-0 lg:group-hover/tile:opacity-100'
+          }`}
+        >
+          <GripVertical className={size === 'sm' ? 'h-3 w-3' : size === 'md' ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
+        </button>
       )}
 
       {/* Subtle character counter when approaching max length */}

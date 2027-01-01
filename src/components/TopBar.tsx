@@ -15,16 +15,22 @@ import {
   MoreHorizontal,
   Pencil,
   Plus,
+  Redo2,
   Share,
   SlidersHorizontal,
   Sparkles,
   Star,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react'
 import { SIZE_PRESETS, THEME_OPTIONS, type ViewMode } from '../types/grid'
 import { filledCount, type MandalaStore } from '../hooks/useMandalaStore'
 import { useIsDesktop, useMediaQuery } from '../hooks/useMediaQuery'
+
+export interface ToastOptions {
+  undoable?: boolean
+}
 
 interface Props {
   store: MandalaStore
@@ -35,12 +41,15 @@ interface Props {
   dimOthers: boolean
   onDimOthers: (v: boolean) => void
   focusCount: number
+  switcherOpen: boolean
+  onSwitcherOpenChange: (open: boolean) => void
   onNewGrid: () => void
+  onNewGridFromSwitcher: () => void
   onOpenAI: () => void
   onOpenExport: () => void
   onOpenAbout: () => void
   onOpenBackup: () => void
-  onToast: (msg: string) => void
+  onToast: (msg: string, opts?: ToastOptions) => void
 }
 
 function useDismiss(ref: RefObject<HTMLElement | null>, active: boolean, close: () => void) {
@@ -181,18 +190,35 @@ function SizeBadge({ pillars, habits }: { pillars: number; habits: number }) {
   )
 }
 
-/* ───────────────────────── Grid switcher ───────────────────────── */
+/* ───────────────────────── Grid switcher (history-backed) ───────────────────────── */
 
-function GridSwitcher({ store, onNewGrid, onToast }: Pick<Props, 'store' | 'onNewGrid' | 'onToast'>) {
-  const [open, setOpen] = useState(false)
+function GridSwitcher({
+  store,
+  open,
+  onOpenChange,
+  onNewGridFromSwitcher,
+  onToast,
+}: {
+  store: MandalaStore
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onNewGridFromSwitcher: () => void
+  onToast: (msg: string, opts?: ToastOptions) => void
+}) {
   const [renaming, setRenaming] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
+  const [prevOpen, setPrevOpen] = useState(open)
   const ref = useRef<HTMLDivElement>(null)
   const isSm = useMediaQuery('(min-width: 640px)')
 
+  if (prevOpen !== open) {
+    setPrevOpen(open)
+    if (!open) setRenaming(null)
+  }
+
   const close = () => {
-    setOpen(false)
     setRenaming(null)
+    onOpenChange(false)
   }
   useDismiss(ref, open && isSm, close)
   const { active, grids } = store
@@ -211,7 +237,7 @@ function GridSwitcher({ store, onNewGrid, onToast }: Pick<Props, 'store' | 'onNe
       <button
         id="grid-switcher"
         type="button"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => onOpenChange(!open)}
         aria-expanded={open}
         aria-haspopup="menu"
         className="group flex h-10 min-w-0 max-w-full items-center gap-1.5 rounded-xl border border-transparent px-1.5 transition hover:border-line hover:bg-raised/60 sm:gap-2 sm:px-2.5"
@@ -308,10 +334,8 @@ function GridSwitcher({ store, onNewGrid, onToast }: Pick<Props, 'store' | 'onNe
                         aria-label={`Delete ${g.title}`}
                         className="btn btn-ghost h-8 w-8 px-0 hover:!text-accent"
                         onClick={() => {
-                          if (window.confirm(`Delete “${g.title}”? This can’t be undone.`)) {
-                            store.deleteGrid(g.id)
-                            onToast('Chart deleted')
-                          }
+                          store.deleteGrid(g.id)
+                          onToast(`Deleted “${g.title}”`, { undoable: true })
                         }}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -328,10 +352,7 @@ function GridSwitcher({ store, onNewGrid, onToast }: Pick<Props, 'store' | 'onNe
             type="button"
             id="new-grid-btn"
             className="btn btn-ghost w-full justify-start text-ink"
-            onClick={() => {
-              close()
-              onNewGrid()
-            }}
+            onClick={onNewGridFromSwitcher}
           >
             <Plus className="h-4 w-4 text-accent" /> New Chart & Examples
           </button>
@@ -355,6 +376,15 @@ function SizeMenu({ store, onToast }: Pick<Props, 'store' | 'onToast'>) {
   const P = store.active.activePillarCount
   const H = store.active.habitsPerPillar
 
+  const applySize = (nextP: number, nextH: number, label?: string) => {
+    const { droppedContent } = store.setGridSize(nextP, nextH)
+    if (droppedContent) {
+      onToast(`Shrunk to ${nextP}×${nextH} (snapshot saved)`, { undoable: true })
+    } else if (label) {
+      onToast(`Grid set to ${label} (${nextP}×${nextH})`)
+    }
+  }
+
   return (
     <div ref={ref} className="relative shrink-0">
       <button
@@ -364,11 +394,11 @@ function SizeMenu({ store, onToast }: Pick<Props, 'store' | 'onToast'>) {
         aria-label="Customize grid size"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="btn btn-outline h-9 gap-1 px-2 text-[12px] sm:gap-1.5 sm:px-2.5 sm:text-[13px]"
+        className="btn btn-outline h-9 gap-1 px-1.5 text-[11.5px] sm:gap-1.5 sm:px-2.5 sm:text-[13px]"
       >
         <SlidersHorizontal className="h-3.5 w-3.5 text-accent" />
         <span className="hidden sm:inline">Size</span>
-        <span className="tabular-nums text-[11.5px] text-muted sm:text-[12px]">
+        <span className="tabular-nums text-[11px] text-muted sm:text-[12px]">
           {P}×{H}
         </span>
       </button>
@@ -396,10 +426,7 @@ function SizeMenu({ store, onToast }: Pick<Props, 'store' | 'onToast'>) {
                   key={preset.id}
                   id={`quick-size-${preset.id}`}
                   type="button"
-                  onClick={() => {
-                    store.setGridSize(preset.pillars, preset.habits)
-                    onToast(`Grid set to ${preset.name} (${preset.pillars}×${preset.habits})`)
-                  }}
+                  onClick={() => applySize(preset.pillars, preset.habits, preset.name)}
                   className={`rounded-xl border px-3 py-2.5 text-left transition sm:px-2.5 sm:py-2 ${
                     active ? 'border-accent/60 bg-accent/10 text-ink' : 'border-line bg-cell text-muted hover:border-block/60 hover:text-ink'
                   }`}
@@ -422,7 +449,7 @@ function SizeMenu({ store, onToast }: Pick<Props, 'store' | 'onToast'>) {
                     type="button"
                     aria-label="Decrease pillars"
                     disabled={P <= 2}
-                    onClick={() => store.setGridSize(P - 1, H)}
+                    onClick={() => applySize(P - 1, H)}
                     className="grid h-7 w-7 place-items-center rounded-md border border-line bg-cell text-ink hover:border-block disabled:opacity-40 sm:h-6 sm:w-6"
                   >
                     <Minus className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
@@ -432,7 +459,7 @@ function SizeMenu({ store, onToast }: Pick<Props, 'store' | 'onToast'>) {
                     type="button"
                     aria-label="Increase pillars"
                     disabled={P >= 8}
-                    onClick={() => store.setGridSize(P + 1, H)}
+                    onClick={() => applySize(P + 1, H)}
                     className="grid h-7 w-7 place-items-center rounded-md border border-line bg-cell text-ink hover:border-block disabled:opacity-40 sm:h-6 sm:w-6"
                   >
                     <Plus className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
@@ -444,7 +471,7 @@ function SizeMenu({ store, onToast }: Pick<Props, 'store' | 'onToast'>) {
                 min={2}
                 max={8}
                 value={Math.max(2, P)}
-                onChange={(e) => store.setGridSize(Number(e.target.value), H)}
+                onChange={(e) => applySize(Number(e.target.value), H)}
                 className="w-full accent-[rgb(var(--accent))]"
                 aria-label="Pillars slider"
               />
@@ -458,7 +485,7 @@ function SizeMenu({ store, onToast }: Pick<Props, 'store' | 'onToast'>) {
                     type="button"
                     aria-label="Decrease habits per pillar"
                     disabled={H <= 2}
-                    onClick={() => store.setGridSize(P, H - 1)}
+                    onClick={() => applySize(P, H - 1)}
                     className="grid h-7 w-7 place-items-center rounded-md border border-line bg-cell text-ink hover:border-block disabled:opacity-40 sm:h-6 sm:w-6"
                   >
                     <Minus className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
@@ -468,7 +495,7 @@ function SizeMenu({ store, onToast }: Pick<Props, 'store' | 'onToast'>) {
                     type="button"
                     aria-label="Increase habits per pillar"
                     disabled={H >= 8}
-                    onClick={() => store.setGridSize(P, H + 1)}
+                    onClick={() => applySize(P, H + 1)}
                     className="grid h-7 w-7 place-items-center rounded-md border border-line bg-cell text-ink hover:border-block disabled:opacity-40 sm:h-6 sm:w-6"
                   >
                     <Plus className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
@@ -480,14 +507,14 @@ function SizeMenu({ store, onToast }: Pick<Props, 'store' | 'onToast'>) {
                 min={2}
                 max={8}
                 value={H}
-                onChange={(e) => store.setGridSize(P, Number(e.target.value))}
+                onChange={(e) => applySize(P, Number(e.target.value))}
                 className="w-full accent-[rgb(var(--accent))]"
                 aria-label="Habits per pillar slider"
               />
             </div>
 
             <p className="text-[11.5px] leading-snug text-muted sm:text-[11px]">
-              Shrinking hides slots safely — nothing you typed is ever deleted.
+              Shrinking hides slots safely — nothing you typed is ever deleted, and a local snapshot is saved first.
             </p>
 
             <button type="button" onClick={close} className="btn btn-accent mt-1 w-full sm:hidden">
@@ -578,7 +605,7 @@ function MoreMenu({
             </button>
           </div>
 
-          <div className="my-2 border-t border-line pt-2.5 px-1.5">
+          <div className="my-2 border-t border-line px-1.5 pt-2.5">
             <p className="label-xs mb-2">Theme</p>
             <div className="grid grid-cols-3 gap-1.5">
               {THEME_OPTIONS.map((t) => {
@@ -638,6 +665,9 @@ export function TopBar(props: Props) {
     dimOthers,
     onDimOthers,
     focusCount,
+    switcherOpen,
+    onSwitcherOpenChange,
+    onNewGridFromSwitcher,
     onOpenExport,
     onOpenBackup,
   } = props
@@ -658,7 +688,13 @@ export function TopBar(props: Props) {
 
         {/* Chart Title / Switcher */}
         <div className="order-2 min-w-0 flex-1 lg:flex-initial">
-          <GridSwitcher store={store} onNewGrid={props.onNewGrid} onToast={props.onToast} />
+          <GridSwitcher
+            store={store}
+            open={switcherOpen}
+            onOpenChange={onSwitcherOpenChange}
+            onNewGridFromSwitcher={onNewGridFromSwitcher}
+            onToast={props.onToast}
+          />
         </div>
 
         {/* Primary Right Actions: Backup · Export · More (⋯) */}
@@ -689,8 +725,8 @@ export function TopBar(props: Props) {
           />
         </div>
 
-        {/* View · Size · Focus · Dim controls (second row on mobile/tablet) */}
-        <div className="order-4 flex w-full min-w-0 items-center gap-1.5 lg:ml-auto lg:w-auto">
+        {/* View · Size · Undo/Redo · Focus · Dim controls (second row on mobile/tablet) */}
+        <div className="order-4 flex w-full min-w-0 items-center gap-1 sm:gap-1.5 lg:ml-auto lg:w-auto">
           <div className="relative flex h-9 shrink-0 rounded-xl border border-line bg-cell p-[3px]" role="tablist" aria-label="View">
             {(
               [
@@ -708,7 +744,7 @@ export function TopBar(props: Props) {
                   role="tab"
                   aria-selected={active}
                   onClick={() => onViewChange(v.id)}
-                  className={`relative flex items-center gap-1 rounded-[9px] px-2 text-[12px] font-bold transition-colors sm:gap-1.5 sm:px-2.5 sm:text-[12.5px] ${active ? 'text-ink' : 'text-muted hover:text-ink'}`}
+                  className={`relative flex items-center gap-1 rounded-[9px] px-1.5 text-[11.5px] font-bold transition-colors sm:gap-1.5 sm:px-2.5 sm:text-[12.5px] ${active ? 'text-ink' : 'text-muted hover:text-ink'}`}
                 >
                   {active && (
                     <motion.span
@@ -717,7 +753,7 @@ export function TopBar(props: Props) {
                       transition={{ type: 'spring', stiffness: 520, damping: 38 }}
                     />
                   )}
-                  <Icon className="relative h-3.5 w-3.5" />
+                  <Icon className="relative hidden h-3.5 w-3.5 xs:block" />
                   <span className="relative whitespace-nowrap">{v.label}</span>
                 </button>
               )
@@ -726,7 +762,38 @@ export function TopBar(props: Props) {
 
           <SizeMenu store={store} onToast={props.onToast} />
 
-          <span className="mx-0.5 hidden h-5 w-px bg-line lg:block" />
+          {/* Visible Undo / Redo pill (compact at 360px) */}
+          <div
+            className="flex h-9 shrink-0 items-center overflow-hidden rounded-xl border border-line bg-raised/60"
+            role="group"
+            aria-label="History controls"
+          >
+            <button
+              type="button"
+              id="undo-btn"
+              disabled={!store.canUndo}
+              onClick={() => store.undo()}
+              title="Undo (Ctrl/Cmd + Z)"
+              aria-label="Undo"
+              className="grid h-full w-7 place-items-center text-ink transition hover:bg-ink/[0.06] disabled:pointer-events-none disabled:opacity-35 sm:w-8"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </button>
+            <span className="h-4 w-px bg-line" aria-hidden />
+            <button
+              type="button"
+              id="redo-btn"
+              disabled={!store.canRedo}
+              onClick={() => store.redo()}
+              title="Redo (Ctrl/Cmd + Shift + Z)"
+              aria-label="Redo"
+              className="grid h-full w-7 place-items-center text-ink transition hover:bg-ink/[0.06] disabled:pointer-events-none disabled:opacity-35 sm:w-8"
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <span className="mx-0.5 hidden h-5 w-px bg-line xl:block" />
 
           <button
             type="button"
@@ -734,7 +801,7 @@ export function TopBar(props: Props) {
             onClick={() => onHighlightMode(!highlightMode)}
             aria-pressed={highlightMode}
             title="Highlight Focus: tap tiles to star your most important habits"
-            className={`btn shrink-0 border gap-1 px-2 text-[12px] sm:gap-1.5 sm:px-2.5 sm:text-[13px] ${highlightMode ? 'btn-on' : 'btn-outline'}`}
+            className={`btn shrink-0 gap-1 border px-1.5 text-[11.5px] sm:gap-1.5 sm:px-2.5 sm:text-[13px] ${highlightMode ? 'btn-on' : 'btn-outline'}`}
           >
             <Star className="h-3.5 w-3.5 sm:h-4 sm:w-4" fill={highlightMode ? 'currentColor' : 'none'} />
             <span className="tabular-nums" aria-live="polite">
@@ -749,7 +816,7 @@ export function TopBar(props: Props) {
             onClick={() => onDimOthers(!dimOthers)}
             aria-pressed={dimOthers}
             title="Dim Others: fade non-focus habits to 30%"
-            className={`btn ml-auto shrink-0 border px-2 sm:px-2.5 lg:ml-0 ${dimOthers ? 'btn-on' : 'btn-outline'}`}
+            className={`btn ml-auto shrink-0 border px-1.5 sm:px-2.5 lg:ml-0 ${dimOthers ? 'btn-on' : 'btn-outline'}`}
           >
             {dimOthers ? <EyeOff className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <Eye className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
             <span className="hidden sm:inline">Dim</span>

@@ -1,18 +1,33 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, Lightbulb, Maximize2, Pencil, Star } from 'lucide-react'
-import type { CellRef } from '../types/grid'
+import { ArrowDown, ArrowLeftRight, ArrowUp, Check, Lightbulb, Maximize2, Pencil, Star } from 'lucide-react'
+import type { CellRef, MandalaGrid } from '../types/grid'
 import { ModalShell } from './ModalShell'
 
 interface Props {
   cell: CellRef | null
+  grid: MandalaGrid
   pillarTitle?: string
   suggestions?: string[]
   onSave: (cell: CellRef, text: string, isFocus: boolean) => void
   onClose: () => void
   onZoomBlock?: (block: number) => void
+  onMoveHabitStep: (pillarIndex: number, habitIndex: number, delta: -1 | 1) => void
+  onMoveHabitToPillar: (fromPillar: number, fromHabit: number, toPillar: number) => void
+  onMovePillarStep: (pillarIndex: number, delta: -1 | 1) => void
 }
 
-export function QuickEditModal({ cell, pillarTitle, suggestions = [], onSave, onClose, onZoomBlock }: Props) {
+export function QuickEditModal({
+  cell,
+  grid,
+  pillarTitle,
+  suggestions = [],
+  onSave,
+  onClose,
+  onZoomBlock,
+  onMoveHabitStep,
+  onMoveHabitToPillar,
+  onMovePillarStep,
+}: Props) {
   const [prevKey, setPrevKey] = useState<string | null>(cell?.key ?? null)
   const [draft, setDraft] = useState(cell?.text ?? '')
   const [isFocus, setIsFocus] = useState(cell?.isFocus ?? false)
@@ -64,6 +79,22 @@ export function QuickEditModal({ cell, pillarTitle, suggestions = [], onSave, on
 
   const hasText = draft.trim().length > 0
   const effectiveFocus = hasText && isFocus
+
+  const isHabit = cell?.kind === 'habit'
+  const isPillar = cell?.kind === 'pillar'
+  const canMoveUp = isHabit ? cell.habitIndex > 0 : isPillar ? cell.pillarIndex > 0 : false
+  const canMoveDown = isHabit
+    ? cell.habitIndex < grid.habitsPerPillar - 1
+    : isPillar
+      ? cell.pillarIndex < grid.activePillarCount - 1
+      : false
+  const otherPillars =
+    isHabit && cell
+      ? Array.from({ length: grid.activePillarCount }, (_, idx) => ({
+          idx,
+          label: grid.pillars[idx]?.title.trim() || `Pillar ${idx + 1}`,
+        })).filter((p) => p.idx !== cell.pillarIndex)
+      : []
 
   return (
     <ModalShell
@@ -183,6 +214,65 @@ export function QuickEditModal({ cell, pillarTitle, suggestions = [], onSave, on
                   </button>
                 ))}
               </div>
+            </div>
+          )}
+
+          {(isHabit || isPillar) && (
+            <div className="rounded-xl border border-line bg-cell p-3">
+              <p className="label-xs mb-2">Reorder</p>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  id="quick-edit-move-up"
+                  disabled={!canMoveUp}
+                  onClick={() => {
+                    if (isHabit) onMoveHabitStep(cell.pillarIndex, cell.habitIndex, -1)
+                    else onMovePillarStep(cell.pillarIndex, -1)
+                    onClose()
+                  }}
+                  className="btn btn-outline h-8 text-[12px]"
+                >
+                  <ArrowUp className="h-3.5 w-3.5 text-accent" />
+                  Move up
+                </button>
+                <button
+                  type="button"
+                  id="quick-edit-move-down"
+                  disabled={!canMoveDown}
+                  onClick={() => {
+                    if (isHabit) onMoveHabitStep(cell.pillarIndex, cell.habitIndex, 1)
+                    else onMovePillarStep(cell.pillarIndex, 1)
+                    onClose()
+                  }}
+                  className="btn btn-outline h-8 text-[12px]"
+                >
+                  <ArrowDown className="h-3.5 w-3.5 text-accent" />
+                  Move down
+                </button>
+              </div>
+              {isHabit && otherPillars.length > 0 && (
+                <div className="mt-2.5 border-t border-line pt-2.5">
+                  <p className="mb-1.5 flex items-center gap-1 text-[11px] font-semibold text-muted">
+                    <ArrowLeftRight className="h-3 w-3 text-accent" />
+                    Move to pillar
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {otherPillars.map((p) => (
+                      <button
+                        key={p.idx}
+                        type="button"
+                        onClick={() => {
+                          onMoveHabitToPillar(cell.pillarIndex, cell.habitIndex, p.idx)
+                          onClose()
+                        }}
+                        className="rounded-lg border border-line bg-surface px-2.5 py-1 text-[11.5px] font-semibold text-ink transition hover:border-accent/60 hover:bg-accent/10 hover:text-accent"
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </form>

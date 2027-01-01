@@ -6,6 +6,8 @@ import { HabitTile, type TileController } from './HabitTile'
 interface Props {
   anchor: CellRef
   items: CellRef[]
+  /** True when showing the Center Hub so pillar tiles support direct pillar drag reorder. */
+  isCenterHub: boolean
   /** Changing this key animates block transitions. */
   animKey: string
   /** Direction of travel used for the slide transition (-1..1 on each axis). */
@@ -21,26 +23,21 @@ const variants = {
   exit: (d: { x: number; y: number }) => ({ opacity: 0, x: d.x * -44, y: d.y * -44, scale: 0.97 }),
 }
 
-function QuietFocusTile() {
-  return (
-    <div
-      aria-hidden
-      className="flex items-center justify-center rounded-[3.2cqw] border border-line/40 bg-surface/35"
-    >
-      <span className="h-1.5 w-1.5 rounded-full bg-block/25" />
-    </div>
-  )
-}
-
 /**
- * Zoomed single-block editor for both Core Hub and Pillar blocks:
- * - 1–3 items → balanced 2×2 square (no 5-cell Add clutter)
- * - 4–5 items → balanced 2×3 mini-block
- * - 6–8 items → classic 3×3 Harada block with anchor dead-center
+ * Zoomed single-block editor with ZERO blank dot spacer cells across every count 1..8:
+ * - 1 item  → 1×2 stacked
+ * - 2 items → full-width Anchor + 2 side-by-side items
+ * - 3 items → balanced 2×2 square
+ * - 4 items → full-width Anchor + balanced 2×2 active items (0 blanks)
+ * - 5 items → balanced 2×3 grid (0 blanks)
+ * - 6 items → full-width Anchor + balanced 3×2 active items (0 blanks)
+ * - 7 items → 3×3 grid with 2-col Anchor + 7 active items (0 blanks)
+ * - 8 items → classic 3×3 Harada block with Anchor dead-center (0 blanks)
  */
 export function MandalaFocusView({
   anchor,
   items,
+  isCenterHub,
   animKey,
   direction,
   controller,
@@ -50,8 +47,8 @@ export function MandalaFocusView({
   const n = items.length
 
   const renderGrid = () => {
-    // 6–8 pillars or habits: classic 3×3 Harada layout with anchor dead-center
-    if (n >= 6) {
+    // 8 items: classic 3×3 Harada layout with anchor dead-center
+    if (n === 8) {
       return (
         <div
           data-focus-grid="3x3"
@@ -71,26 +68,72 @@ export function MandalaFocusView({
                 />
               )
             }
-            const idx = slotToPillarIndex(n, slot)
-            if (idx !== -1) {
-              return (
-                <HabitTile
-                  key={items[idx].key}
-                  cell={items[idx]}
-                  size="lg"
-                  controller={controller}
-                  className="tile-card rounded-[3.2cqw]"
-                />
-              )
-            }
-            return <QuietFocusTile key={`quiet-${slot}`} />
+            const idx = slotToPillarIndex(8, slot)
+            return (
+              <HabitTile
+                key={items[idx].key}
+                cell={items[idx]}
+                size="lg"
+                controller={controller}
+                draggablePillar={isCenterHub}
+                className="tile-card rounded-[3.2cqw]"
+              />
+            )
           })}
         </div>
       )
     }
 
-    // 4–5 pillars or habits: balanced 2×3 square-ish block
-    if (n >= 4) {
+    // 7 items: 3×3 grid with 2-col Anchor + 7 active items (0 blanks)
+    if (n === 7) {
+      return (
+        <div
+          data-focus-grid="3x3-7"
+          className="grid h-full w-full grid-cols-3 grid-rows-3 gap-[1.8cqw]"
+          role="grid"
+          aria-label="Focused block"
+        >
+          <HabitTile cell={anchor} size="lg" controller={controller} className="tile-card col-span-2 rounded-[3.2cqw]" />
+          {items.map((c) => (
+            <HabitTile
+              key={c.key}
+              cell={c}
+              size="lg"
+              controller={controller}
+              draggablePillar={isCenterHub}
+              className="tile-card rounded-[3.2cqw]"
+            />
+          ))}
+        </div>
+      )
+    }
+
+    // 6 items: full-width Anchor banner + balanced 3×2 grid of active items (0 blanks)
+    if (n === 6) {
+      return (
+        <div
+          data-focus-grid="3x2"
+          className="grid h-full w-full grid-cols-3 grid-rows-[0.82fr_1fr_1fr] gap-[1.8cqw]"
+          role="grid"
+          aria-label="Focused block"
+        >
+          <HabitTile cell={anchor} size="lg" controller={controller} className="tile-card col-span-3 rounded-[3.2cqw]" />
+          {items.map((c) => (
+            <HabitTile
+              key={c.key}
+              cell={c}
+              size="lg"
+              controller={controller}
+              draggablePillar={isCenterHub}
+              className="tile-card rounded-[3.2cqw]"
+            />
+          ))}
+        </div>
+      )
+    }
+
+    // 5 items: balanced 2×3 grid (0 blanks)
+    if (n === 5) {
       return (
         <div
           data-focus-grid="2x3"
@@ -100,27 +143,109 @@ export function MandalaFocusView({
         >
           <HabitTile cell={anchor} size="lg" controller={controller} className="tile-card rounded-[3.2cqw]" />
           {items.map((c) => (
-            <HabitTile key={c.key} cell={c} size="lg" controller={controller} className="tile-card rounded-[3.2cqw]" />
+            <HabitTile
+              key={c.key}
+              cell={c}
+              size="lg"
+              controller={controller}
+              draggablePillar={isCenterHub}
+              className="tile-card rounded-[3.2cqw]"
+            />
           ))}
-          {n === 4 && <QuietFocusTile />}
         </div>
       )
     }
 
-    // 1–3 pillars or habits: balanced 2×2 square block
+    // 4 items: full-width Anchor banner + balanced 2×2 grid of active items (0 blanks)
+    if (n === 4) {
+      return (
+        <div
+          data-focus-grid="2x2-banner"
+          className="grid h-full w-full grid-cols-2 grid-rows-[0.78fr_1fr_1fr] gap-[2cqw]"
+          role="grid"
+          aria-label="Focused block"
+        >
+          <HabitTile cell={anchor} size="lg" controller={controller} className="tile-card col-span-2 rounded-[3.2cqw]" />
+          {items.map((c) => (
+            <HabitTile
+              key={c.key}
+              cell={c}
+              size="lg"
+              controller={controller}
+              draggablePillar={isCenterHub}
+              className="tile-card rounded-[3.2cqw]"
+            />
+          ))}
+        </div>
+      )
+    }
+
+    // 3 items: balanced 2×2 square (0 blanks)
+    if (n === 3) {
+      return (
+        <div
+          data-focus-grid="2x2"
+          className="grid h-full w-full grid-cols-2 grid-rows-2 gap-[2.2cqw]"
+          role="grid"
+          aria-label="Focused block"
+        >
+          <HabitTile cell={anchor} size="lg" controller={controller} className="tile-card rounded-[3.4cqw]" />
+          {items.map((c) => (
+            <HabitTile
+              key={c.key}
+              cell={c}
+              size="lg"
+              controller={controller}
+              draggablePillar={isCenterHub}
+              className="tile-card rounded-[3.4cqw]"
+            />
+          ))}
+        </div>
+      )
+    }
+
+    // 2 items: full-width Anchor + 2 side-by-side active items (0 blanks)
+    if (n === 2) {
+      return (
+        <div
+          data-focus-grid="2x1-banner"
+          className="grid h-full w-full grid-cols-2 grid-rows-[0.85fr_1fr] gap-[2.2cqw]"
+          role="grid"
+          aria-label="Focused block"
+        >
+          <HabitTile cell={anchor} size="lg" controller={controller} className="tile-card col-span-2 rounded-[3.4cqw]" />
+          {items.map((c) => (
+            <HabitTile
+              key={c.key}
+              cell={c}
+              size="lg"
+              controller={controller}
+              draggablePillar={isCenterHub}
+              className="tile-card rounded-[3.4cqw]"
+            />
+          ))}
+        </div>
+      )
+    }
+
+    // 1 item: clean 2-row stack (0 blanks)
     return (
       <div
-        data-focus-grid="2x2"
-        className="grid h-full w-full grid-cols-2 grid-rows-2 gap-[2.2cqw]"
+        data-focus-grid="1x2"
+        className="grid h-full w-full grid-cols-1 grid-rows-2 gap-[2.2cqw]"
         role="grid"
         aria-label="Focused block"
       >
         <HabitTile cell={anchor} size="lg" controller={controller} className="tile-card rounded-[3.4cqw]" />
         {items.map((c) => (
-          <HabitTile key={c.key} cell={c} size="lg" controller={controller} className="tile-card rounded-[3.4cqw]" />
-        ))}
-        {Array.from({ length: Math.max(0, 3 - n) }, (_, i) => (
-          <QuietFocusTile key={`quiet-2x2-${i}`} />
+          <HabitTile
+            key={c.key}
+            cell={c}
+            size="lg"
+            controller={controller}
+            draggablePillar={isCenterHub}
+            className="tile-card rounded-[3.4cqw]"
+          />
         ))}
       </div>
     )

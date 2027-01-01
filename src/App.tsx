@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowLeft, Grid3x3, Minus, Plus, Sparkles } from 'lucide-react'
+import { ArrowLeft, ArrowUpDown, Grid3x3, GripVertical, Minus, Plus, Sparkles, Star, Undo2 } from 'lucide-react'
 import type { CellRef, ThemeId, ViewMode } from './types/grid'
 import { getSuggestions } from './data/suggestions'
 import { getTemplateNativeSize, TEMPLATES } from './data/templates'
@@ -18,8 +19,9 @@ import {
   POS_TO_IDX,
   useMandalaStore,
 } from './hooks/useMandalaStore'
+import { useDragReorder } from './hooks/useDragReorder'
 import { useIsDesktop, useMediaQuery } from './hooks/useMediaQuery'
-import { TopBar } from './components/TopBar'
+import { TopBar, type ToastOptions } from './components/TopBar'
 import { MandalaFullGrid } from './components/MandalaFullGrid'
 import { MandalaFocusView } from './components/MandalaFocusView'
 import { MiniMap } from './components/MiniMap'
@@ -30,6 +32,7 @@ import { ExportStudioModal } from './components/ExportStudioModal'
 import { AboutModal } from './components/AboutModal'
 import { BackupModal } from './components/BackupModal'
 import { QuickEditModal } from './components/QuickEditModal'
+import { ReorderModal, type ReorderTarget } from './components/ReorderModal'
 import type { TileController } from './components/HabitTile'
 
 const THEME_META: Record<ThemeId, string> = {
@@ -38,7 +41,7 @@ const THEME_META: Record<ThemeId, string> = {
   mono: '#FFFFFF',
 }
 
-type ModalId = 'template' | 'ai' | 'export' | 'about' | 'backup' | 'quick-edit' | null
+type ModalId = 'template' | 'ai' | 'export' | 'about' | 'backup' | 'quick-edit' | 'switcher' | 'reorder' | null
 
 interface NavState {
   __mandala: true
@@ -47,10 +50,23 @@ interface NavState {
   activeBlock: number
   modal: ModalId
   quickEditKey: string | null
+  reorderTarget: ReorderTarget
+}
+
+interface ToastState {
+  id: number
+  message: string
+  undoable?: boolean
 }
 
 function isNavState(raw: unknown): raw is NavState {
   return Boolean(raw && typeof raw === 'object' && (raw as Record<string, unknown>).__mandala === true)
+}
+
+function isEditableElement(el: Element | null): boolean {
+  if (!el || !(el instanceof HTMLElement)) return false
+  const tag = el.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable
 }
 
 export default function App() {
@@ -66,6 +82,7 @@ export default function App() {
     activeBlock: 4,
     modal: null,
     quickEditKey: null,
+    reorderTarget: null,
   }))
   const navRef = useRef<NavState>(nav)
   const historyStackRef = useRef<Record<number, NavState>>({ 0: nav })
@@ -74,17 +91,51 @@ export default function App() {
 
   const [direction, setDirection] = useState({ x: 0, y: 0 })
   const [editingKey, setEditingKey] = useState<string | null>(null)
+  const editingInitialRef = useRef<{ key: string; hadText: boolean; kind: CellRef['kind'] } | null>(null)
   const [highlightMode, setHighlightMode] = useState(false)
   const [dimOthers, setDimOthers] = useState(false)
 
-  const [toast, setToast] = useState<string | null>(null)
+  const [toast, setToast] = useState<ToastState | null>(null)
   const toastTimer = useRef<number | null>(null)
+  const toastSeq = useRef(0)
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg)
+  const showToast = useCallback((message: string, opts?: ToastOptions) => {
+    const id = ++toastSeq.current
+    setToast({ id, message, undoable: opts?.undoable })
     if (toastTimer.current) window.clearTimeout(toastTimer.current)
-    toastTimer.current = window.setTimeout(() => setToast(null), 2800)
+    toastTimer.current = window.setTimeout(() => setToast(null), opts?.undoable ? 8500 : 2800)
   }, [])
+
+  // Surface one-time storage quota warning if localStorage ever fills up.
+  useEffect(() => {
+    if (!store.storageWarning) return
+    showToast(store.storageWarning)
+    store.clearStorageWarning()
+  }, [store, store.storageWarning, showToast])
+
+  // Global keyboard shortcuts for Undo (Ctrl/Cmd+Z) and Redo (Ctrl/Cmd+Shift+Z or Ctrl+Y).
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isEditableElement(document.activeElement)) return
+      const key = e.key.toLowerCase()
+      const mod = e.metaKey || e.ctrlKey
+      if (!mod || e.altKey) return
+
+      if (key === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) {
+          store.redo()
+        } else {
+          store.undo()
+        }
+      } else if (key === 'y' && e.ctrlKey && !e.metaKey) {
+        e.preventDefault()
+        store.redo()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [store])
 
   // Keep navRef synchronized on commit.
   useEffect(() => {
@@ -106,11 +157,14 @@ export default function App() {
       const incoming = isNavState(e.state) ? e.state : historyStackRef.current[0]
       if (!incoming) return
 
-      let resolved = incoming
+      let resolved: NavState = {
+        ...incoming,
+        reorderTarget: incoming.reorderTarget ?? null,
+      }
       const override = postPopOverrideRef.current
       if (override) {
         postPopOverrideRef.current = null
-        resolved = { ...incoming, ...override, modal: null, quickEditKey: null }
+        resolved = { ...resolved, ...override, modal: null, quickEditKey: null, reorderTarget: null }
         try {
           window.history.replaceState(resolved, '')
         } catch {
@@ -137,6 +191,7 @@ export default function App() {
       activeBlock: patch.activeBlock ?? cur.activeBlock,
       modal: patch.modal !== undefined ? patch.modal : cur.modal,
       quickEditKey: patch.quickEditKey !== undefined ? patch.quickEditKey : cur.quickEditKey,
+      reorderTarget: patch.reorderTarget !== undefined ? patch.reorderTarget : cur.reorderTarget,
     }
     backPendingRef.current = false
     navRef.current = next
@@ -157,6 +212,7 @@ export default function App() {
       activeBlock: patch.activeBlock ?? cur.activeBlock,
       modal: patch.modal !== undefined ? patch.modal : cur.modal,
       quickEditKey: patch.quickEditKey !== undefined ? patch.quickEditKey : cur.quickEditKey,
+      reorderTarget: patch.reorderTarget !== undefined ? patch.reorderTarget : cur.reorderTarget,
     }
     navRef.current = next
     historyStackRef.current[next.depth] = next
@@ -169,11 +225,19 @@ export default function App() {
   }, [])
 
   const openModal = useCallback(
-    (modal: Exclude<ModalId, null>, quickEditKey: string | null = null) => {
+    (
+      modal: Exclude<ModalId, null>,
+      opts?: { quickEditKey?: string | null; reorderTarget?: ReorderTarget },
+    ) => {
       setEditingKey(null)
-      pushNav({ modal, quickEditKey })
+      store.commitTypingSession()
+      pushNav({
+        modal,
+        quickEditKey: opts?.quickEditKey ?? null,
+        reorderTarget: opts?.reorderTarget ?? null,
+      })
     },
-    [pushNav],
+    [pushNav, store],
   )
 
   const closeModal = useCallback(() => {
@@ -185,7 +249,7 @@ export default function App() {
       window.history.back()
       return
     }
-    replaceNav({ modal: null, quickEditKey: null })
+    replaceNav({ modal: null, quickEditKey: null, reorderTarget: null })
   }, [replaceNav])
 
   // Sync adaptive default view whenever crossing the 1024px breakpoint.
@@ -194,7 +258,12 @@ export default function App() {
     setPrevDesktop(isDesktop)
     const nextView: ViewMode = isDesktop ? 'full' : 'focus'
     setNav((cur) => {
-      const updated: NavState = { ...cur, view: nextView, modal: cur.modal === 'quick-edit' ? null : cur.modal, quickEditKey: null }
+      const updated: NavState = {
+        ...cur,
+        view: nextView,
+        modal: cur.modal === 'quick-edit' ? null : cur.modal,
+        quickEditKey: null,
+      }
       try {
         window.history.replaceState(updated, '')
       } catch {
@@ -217,12 +286,12 @@ export default function App() {
   if (prevGridId !== active.id) {
     setPrevGridId(active.id)
     setEditingKey(null)
-    if (nav.activeBlock !== 4 || nav.quickEditKey !== null) {
-      setNav((cur) => ({ ...cur, activeBlock: 4, quickEditKey: null }))
+    if (nav.activeBlock !== 4 || nav.quickEditKey !== null || nav.reorderTarget !== null) {
+      setNav((cur) => ({ ...cur, activeBlock: 4, quickEditKey: null, reorderTarget: null }))
     }
   }
 
-  const { view, activeBlock, modal, quickEditKey } = nav
+  const { view, activeBlock, modal, quickEditKey, reorderTarget } = nav
 
   // Guard activeBlock if activePillarCount shrinks below the currently focused pillar.
   const safeActiveBlock =
@@ -238,6 +307,7 @@ export default function App() {
         y: Math.sign(Math.floor(toSlot / 3) - Math.floor(fromSlot / 3)),
       })
       setEditingKey(null)
+      store.commitTypingSession()
 
       const cur = navRef.current
       const prev = cur.depth > 0 ? historyStackRef.current[cur.depth - 1] : undefined
@@ -246,26 +316,26 @@ export default function App() {
         window.history.back()
         return
       }
-      pushNav({ view: 'focus', activeBlock: next, modal: null, quickEditKey: null })
+      pushNav({ view: 'focus', activeBlock: next, modal: null, quickEditKey: null, reorderTarget: null })
     },
-    [active.activePillarCount, safeActiveBlock, pushNav],
+    [active.activePillarCount, safeActiveBlock, pushNav, store],
   )
 
   const zoomBlock = useCallback(
     (block: number) => {
       setDirection({ x: 0, y: 0 })
       setEditingKey(null)
-      pushNav({ view: 'focus', activeBlock: block, modal: null, quickEditKey: null })
+      store.commitTypingSession()
+      pushNav({ view: 'focus', activeBlock: block, modal: null, quickEditKey: null, reorderTarget: null })
     },
-    [pushNav],
+    [pushNav, store],
   )
 
   const zoomFromQuickEdit = useCallback(
     (block: number) => {
       setDirection({ x: 0, y: 0 })
       setEditingKey(null)
-      // Replace the QuickEdit history entry with Pillar Focus so Back returns directly to Overview.
-      replaceNav({ view: 'focus', activeBlock: block, modal: null, quickEditKey: null })
+      replaceNav({ view: 'focus', activeBlock: block, modal: null, quickEditKey: null, reorderTarget: null })
     },
     [replaceNav],
   )
@@ -273,6 +343,7 @@ export default function App() {
   const handleViewChange = useCallback(
     (nextView: ViewMode) => {
       setEditingKey(null)
+      store.commitTypingSession()
       const cur = navRef.current
       if (nextView === cur.view) return
       const prev = cur.depth > 0 ? historyStackRef.current[cur.depth - 1] : undefined
@@ -281,9 +352,9 @@ export default function App() {
         window.history.back()
         return
       }
-      pushNav({ view: nextView, modal: null, quickEditKey: null })
+      pushNav({ view: nextView, modal: null, quickEditKey: null, reorderTarget: null })
     },
-    [pushNav],
+    [pushNav, store],
   )
 
   const handleAddPillar = useCallback(() => {
@@ -295,13 +366,73 @@ export default function App() {
 
   const handleRemovePillar = useCallback(() => {
     if (active.activePillarCount <= 1) return
-    const nextCount = active.activePillarCount - 1
+    const removedIdx = active.activePillarCount
+    const nextCount = removedIdx - 1
     store.removePillar()
     if (navRef.current.activeBlock !== 4 && POS_TO_IDX[navRef.current.activeBlock] >= nextCount) {
       replaceNav({ activeBlock: 4 })
     }
-    showToast(`Now showing ${nextCount} pillar${nextCount === 1 ? '' : 's'} (text preserved)`)
+    showToast(`Removed Pillar ${removedIdx} (now ${nextCount} pillar${nextCount === 1 ? '' : 's'})`, { undoable: true })
   }, [active.activePillarCount, store, showToast, replaceNav])
+
+  /* ── drag & keyboard reorder handlers (each = 1 undo step) ── */
+
+  const handleDropHabit = useCallback(
+    (fromPillar: number, fromHabit: number, toPillar: number, toHabit: number) => {
+      const outcome = store.moveOrSwapHabit(fromPillar, fromHabit, toPillar, toHabit)
+      if (outcome === 'swapped') showToast('Swapped habits across pillars')
+      else if (outcome === 'moved') showToast('Moved habit to pillar')
+      else if (outcome === 'reordered') showToast('Reordered habits')
+    },
+    [store, showToast],
+  )
+
+  const handleDropPillar = useCallback(
+    (fromPillar: number, toPillar: number) => {
+      const ok = store.reorderPillars(fromPillar, toPillar)
+      if (!ok) return
+      if (navRef.current.view === 'focus' && navRef.current.activeBlock === IDX_TO_POS[fromPillar]) {
+        replaceNav({ activeBlock: IDX_TO_POS[toPillar] })
+      }
+      showToast('Reordered pillars')
+    },
+    [store, showToast, replaceNav],
+  )
+
+  const { activeDrag, startDrag } = useDragReorder({
+    onDropHabit: handleDropHabit,
+    onDropPillar: handleDropPillar,
+  })
+
+  const handleMoveHabitStep = useCallback(
+    (pillarIndex: number, habitIndex: number, delta: -1 | 1) => {
+      const outcome = store.moveOrSwapHabit(pillarIndex, habitIndex, pillarIndex, habitIndex + delta)
+      if (outcome !== 'none') showToast('Reordered habit')
+    },
+    [store, showToast],
+  )
+
+  const handleMoveHabitToPillar = useCallback(
+    (fromPillar: number, fromHabit: number, toPillar: number) => {
+      const outcome = store.moveHabitToPillar(fromPillar, fromHabit, toPillar)
+      if (outcome === 'swapped') showToast('Swapped habit into pillar')
+      else if (outcome === 'moved') showToast('Moved habit to pillar')
+    },
+    [store, showToast],
+  )
+
+  const handleMovePillarStep = useCallback(
+    (pillarIndex: number, delta: -1 | 1) => {
+      const nextIdx = pillarIndex + delta
+      const ok = store.reorderPillars(pillarIndex, nextIdx)
+      if (!ok) return
+      if (navRef.current.view === 'focus' && navRef.current.activeBlock === IDX_TO_POS[pillarIndex]) {
+        postPopOverrideRef.current = { activeBlock: IDX_TO_POS[nextIdx] }
+      }
+      showToast('Reordered pillar')
+    },
+    [store, showToast],
+  )
 
   /* ── tile interaction controller ── */
   const onActivate = useCallback(
@@ -315,9 +446,10 @@ export default function App() {
         return
       }
       if (isMobile) {
-        openModal('quick-edit', cell.key)
+        openModal('quick-edit', { quickEditKey: cell.key })
         return
       }
+      editingInitialRef.current = { key: cell.key, hadText: cell.text.trim().length > 0, kind: cell.kind }
       setEditingKey(cell.key)
     },
     [highlightMode, isMobile, store, openModal, showToast],
@@ -330,19 +462,44 @@ export default function App() {
     [store],
   )
 
-  const onDone = useCallback((cell: CellRef) => {
-    setEditingKey((cur) => (cur === cell.key ? null : cur))
-  }, [])
+  const onDone = useCallback(
+    (cell: CellRef) => {
+      store.commitTypingSession()
+      const init = editingInitialRef.current
+      if (init && init.key === cell.key && init.kind === 'habit' && init.hadText && !cell.text.trim()) {
+        showToast('Habit cleared', { undoable: true })
+      }
+      editingInitialRef.current = null
+      setEditingKey((cur) => (cur === cell.key ? null : cur))
+    },
+    [store, showToast],
+  )
 
   const onNavigate = useCallback(
     (cell: CellRef, dir: 1 | -1) => {
+      store.commitTypingSession()
+      const init = editingInitialRef.current
+      if (init && init.key === cell.key && init.kind === 'habit' && init.hadText && !cell.text.trim()) {
+        showToast('Habit cleared', { undoable: true })
+      }
       const keys = orderedKeys(active, view, safeActiveBlock)
       const idx = keys.indexOf(cell.key)
       if (idx === -1) return
-      const next = keys[(idx + dir + keys.length) % keys.length]
-      setEditingKey(next)
+      const nextKey = keys[(idx + dir + keys.length) % keys.length]
+      const nextCell = cellFromKey(active, nextKey)
+      editingInitialRef.current = nextCell
+        ? { key: nextCell.key, hadText: nextCell.text.trim().length > 0, kind: nextCell.kind }
+        : null
+      setEditingKey(nextKey)
     },
-    [active, view, safeActiveBlock],
+    [active, view, safeActiveBlock, store, showToast],
+  )
+
+  const onOpenReorder = useCallback(
+    (target: Exclude<ReorderTarget, null>) => {
+      openModal('reorder', { reorderTarget: target })
+    },
+    [openModal],
   )
 
   const controller: TileController = useMemo(
@@ -350,13 +507,16 @@ export default function App() {
       editingKey,
       highlightMode,
       dimOthers,
+      activeDrag,
       onActivate,
       onChange,
       onDone,
       onNavigate,
       onToggleFocus: store.toggleCellFocus,
+      onStartDrag: startDrag,
+      onOpenReorder,
     }),
-    [editingKey, highlightMode, dimOthers, onActivate, onChange, onDone, onNavigate, store.toggleCellFocus],
+    [editingKey, highlightMode, dimOthers, activeDrag, onActivate, onChange, onDone, onNavigate, store.toggleCellFocus, startDrag, onOpenReorder],
   )
 
   /* ── contextual habit suggestions for the currently edited habit tile ── */
@@ -386,6 +546,8 @@ export default function App() {
     (text: string) => {
       if (!editingCell) return
       store.setCellText(editingCell, text)
+      store.commitTypingSession()
+      editingInitialRef.current = null
       setEditingKey(null)
     },
     [editingCell, store],
@@ -393,16 +555,22 @@ export default function App() {
 
   const handleQuickEditSave = useCallback(
     (cell: CellRef, text: string, nextFocus: boolean) => {
+      const wasFilledHabit = cell.kind === 'habit' && cell.text.trim().length > 0
+      const isNowEmpty = text.trim().length === 0
       store.setCellText(cell, text)
+      store.commitTypingSession()
       if (cell.focusable) {
-        const desiredFocus = text.trim().length > 0 ? nextFocus : false
-        const currentAfterClear = text.trim().length > 0 ? cell.isFocus : false
+        const desiredFocus = !isNowEmpty ? nextFocus : false
+        const currentAfterClear = !isNowEmpty ? cell.isFocus : false
         if (desiredFocus !== currentAfterClear) {
           store.toggleCellFocus(cell)
         }
       }
+      if (wasFilledHabit && isNowEmpty) {
+        showToast('Habit cleared', { undoable: true })
+      }
     },
-    [store],
+    [store, showToast],
   )
 
   const totalFocus = useMemo(() => focusCount(active), [active])
@@ -415,6 +583,7 @@ export default function App() {
       return {
         anchor: center,
         items: pillars,
+        pillarIndex: -1,
         eyebrow: `Core Goal · ${progress.filled}/${progress.total} habits`,
         title: active.centerGoal.trim() || 'Core Goal & Pillars',
         hint: 'Click your central goal and surrounding pillars. Outer pillar blocks stay in sync automatically.',
@@ -427,9 +596,10 @@ export default function App() {
     return {
       anchor: header,
       items: habits,
+      pillarIndex: pIdx,
       eyebrow: `${pillarName} · ${filled}/${total} habits`,
       title: pillarName,
-      hint: 'Click any tile to add a habit, or edit the pillar tile to rename it everywhere.',
+      hint: 'Click any tile to add a habit, drag handles to reorder, or rename the pillar tile to sync everywhere.',
     }
   }, [active, safeActiveBlock, progress.filled, progress.total])
 
@@ -485,7 +655,10 @@ export default function App() {
         dimOthers={dimOthers}
         onDimOthers={setDimOthers}
         focusCount={totalFocus}
+        switcherOpen={modal === 'switcher'}
+        onSwitcherOpenChange={(open) => (open ? openModal('switcher') : closeModal())}
         onNewGrid={() => openModal('template')}
+        onNewGridFromSwitcher={() => replaceNav({ modal: 'template', quickEditKey: null, reorderTarget: null })}
         onOpenAI={() => openModal('ai')}
         onOpenExport={() => openModal('export')}
         onOpenAbout={() => openModal('about')}
@@ -539,7 +712,7 @@ export default function App() {
                 <div className="flex items-center gap-3">
                   {isDesktop && (
                     <span className="hidden md:inline">
-                      Click any cell to edit · <kbd className="rounded border border-line bg-cell px-1.5 py-0.5 font-mono text-[10.5px]">Tab</kbd> next
+                      Click to edit · Drag handles to reorder · <kbd className="rounded border border-line bg-cell px-1.5 py-0.5 font-mono text-[10.5px]">Tab</kbd> next
                     </span>
                   )}
                   <span id="overview-filled-count" className="font-semibold tabular-nums">
@@ -572,6 +745,21 @@ export default function App() {
                     </h2>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
+                    {focusBlockContent.pillarIndex >= 0 && active.activePillarCount > 1 && (
+                      <button
+                        type="button"
+                        id="focus-reorder-pillar-btn"
+                        onClick={() =>
+                          onOpenReorder({ type: 'pillar', pillarIndex: focusBlockContent.pillarIndex })
+                        }
+                        title="Reorder this pillar"
+                        aria-label={`Reorder pillar ${focusBlockContent.title}`}
+                        className="btn btn-outline h-8 px-2 text-[12px]"
+                      >
+                        <ArrowUpDown className="h-3.5 w-3.5 text-muted" />
+                        <span className="hidden sm:inline">Move</span>
+                      </button>
+                    )}
                     {safeActiveBlock !== 4 && (
                       <button
                         type="button"
@@ -597,10 +785,11 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Zoomed block editor */}
+                {/* Zoomed block editor (zero blank dot spacers across all sizes 1..8) */}
                 <MandalaFocusView
                   anchor={focusBlockContent.anchor}
                   items={focusBlockContent.items}
+                  isCenterHub={safeActiveBlock === 4}
                   animKey={`${active.id}-${safeActiveBlock}-${active.activePillarCount}-${active.habitsPerPillar}`}
                   direction={direction}
                   controller={controller}
@@ -663,6 +852,31 @@ export default function App() {
         />
       )}
 
+      {/* Floating lifted drag ghost */}
+      {activeDrag &&
+        createPortal(
+          <div
+            data-drag-ghost="true"
+            aria-hidden
+            style={{
+              position: 'fixed',
+              left: activeDrag.x,
+              top: activeDrag.y,
+              transform: 'translate(-50%, -125%)',
+              pointerEvents: 'none',
+              zIndex: 100,
+            }}
+            className="panel flex max-w-[220px] items-center gap-2 rounded-xl border-accent/80 px-3 py-2 text-[12.5px] font-bold text-ink shadow-[0_18px_40px_-10px_rgb(0_0_0/0.65)]"
+          >
+            <GripVertical className="h-3.5 w-3.5 shrink-0 text-accent" />
+            <span className="truncate">{activeDrag.payload.label}</span>
+            {activeDrag.payload.type === 'habit' && activeDrag.payload.isFocus && (
+              <Star className="h-3.5 w-3.5 shrink-0 fill-current text-accent" />
+            )}
+          </div>,
+          document.body,
+        )}
+
       {/* Modals (all history-backed so Browser Back closes them cleanly) */}
       <TemplateModal
         open={modal === 'template'}
@@ -674,12 +888,13 @@ export default function App() {
           const native = tpl ? getTemplateNativeSize(tpl) : { pillars, habits }
           const finalP = tpl?.isExample ? Math.max(pillars, native.pillars) : pillars
           const finalH = tpl?.isExample ? Math.max(habits, native.habits) : habits
-          store.createGrid(tplId, finalP, finalH, title)
+          const { hadExistingContent } = store.createGrid(tplId, finalP, finalH, title)
           postPopOverrideRef.current = { view: isDesktop ? 'full' : 'focus', activeBlock: 4 }
           showToast(
             tpl?.isExample
               ? `Loaded full example (${finalP}×${finalH})`
               : `Created ${finalP}×${finalH} grid (${finalP * finalH} habits)`,
+            { undoable: hadExistingContent },
           )
         }}
       />
@@ -693,7 +908,9 @@ export default function App() {
           if (safeActiveBlock !== 4 && POS_TO_IDX[safeActiveBlock] >= payload.detectedPillars) {
             postPopOverrideRef.current = { activeBlock: IDX_TO_POS[0] }
           }
-          showToast(`Populated ${payload.detectedPillars}×${payload.detectedHabits} grid from AI JSON`)
+          showToast(`Populated ${payload.detectedPillars}×${payload.detectedHabits} grid from AI JSON`, {
+            undoable: true,
+          })
         }}
       />
 
@@ -710,17 +927,31 @@ export default function App() {
 
       <QuickEditModal
         cell={quickEditCell}
+        grid={active}
         pillarTitle={quickEditCell && quickEditCell.pillarIndex >= 0 ? active.pillars[quickEditCell.pillarIndex]?.title : undefined}
         suggestions={quickEditSuggestions}
         onSave={handleQuickEditSave}
         onClose={closeModal}
         onZoomBlock={view === 'full' ? zoomFromQuickEdit : undefined}
+        onMoveHabitStep={handleMoveHabitStep}
+        onMoveHabitToPillar={handleMoveHabitToPillar}
+        onMovePillarStep={handleMovePillarStep}
       />
 
-      {/* Subtle toast */}
+      <ReorderModal
+        target={modal === 'reorder' ? reorderTarget : null}
+        grid={active}
+        onClose={closeModal}
+        onMoveHabitStep={handleMoveHabitStep}
+        onMoveHabitToPillar={handleMoveHabitToPillar}
+        onMovePillarStep={handleMovePillarStep}
+      />
+
+      {/* Toast with optional 8.5s Undo action */}
       <AnimatePresence>
         {toast && (
           <motion.div
+            key={toast.id}
             role="status"
             aria-live="polite"
             initial={{ opacity: 0, y: 16 }}
@@ -728,9 +959,23 @@ export default function App() {
             exit={{ opacity: 0, y: 12 }}
             className="pointer-events-none fixed inset-x-0 bottom-5 z-50 flex justify-center px-4"
           >
-            <div className="panel flex items-center gap-2 rounded-full px-4 py-2 text-[13px] font-semibold text-ink">
-              <span className="h-2 w-2 rounded-full bg-accent" />
-              {toast}
+            <div className="panel pointer-events-auto flex items-center gap-2.5 rounded-full px-4 py-2 text-[13px] font-semibold text-ink">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-accent" />
+              <span>{toast.message}</span>
+              {toast.undoable && store.canUndo && (
+                <button
+                  type="button"
+                  id="toast-undo-btn"
+                  onClick={() => {
+                    store.undo()
+                    showToast('Undone')
+                  }}
+                  className="ml-1 inline-flex items-center gap-1 rounded-full bg-accent/15 px-2.5 py-0.5 text-[12px] font-bold text-accent transition hover:bg-accent/25"
+                >
+                  <Undo2 className="h-3 w-3" />
+                  Undo
+                </button>
+              )}
             </div>
           </motion.div>
         )}

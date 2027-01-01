@@ -7,6 +7,10 @@ import { BLANK_TEMPLATE, EXAMPLE_FOCUS, LIFE_OS_EXAMPLE, TEMPLATES } from '../da
 const STORAGE_KEY = 'mandala.v1.grids'
 const ACTIVE_KEY = 'mandala.v1.activeId'
 const SEEDED_KEY = 'mandala.v1.seeded'
+export const SNAPSHOTS_KEY = 'mandala64:snapshots'
+const MAX_HISTORY = 50
+const MAX_SNAPSHOTS = 5
+const TYPING_COALESCE_MS = 1200
 
 /** Maps a 3×3 position (0..8, skipping center 4) to a pillar / habit index (0..7). */
 export const POS_TO_IDX = [0, 1, 2, 3, -1, 4, 5, 6, 7] as const
@@ -49,6 +53,36 @@ export const uid = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+
+/* ───────────────────────── snapshot & history types ───────────────────────── */
+
+export interface MandalaStateSnapshot {
+  grids: MandalaGrid[]
+  activeId: string
+}
+
+export interface LocalSnapshot {
+  id: string
+  createdAt: number
+  reason: string
+  chartTitle: string
+  chartCount: number
+  state: MandalaStateSnapshot
+}
+
+interface HistoryState {
+  past: MandalaStateSnapshot[]
+  present: MandalaStateSnapshot
+  future: MandalaStateSnapshot[]
+}
+
+function cloneState(s: MandalaStateSnapshot): MandalaStateSnapshot {
+  try {
+    return structuredClone(s)
+  } catch {
+    return JSON.parse(JSON.stringify(s)) as MandalaStateSnapshot
+  }
+}
 
 /* ───────────────────────── factories ───────────────────────── */
 
@@ -320,7 +354,6 @@ export function pillarFilledCount(grid: MandalaGrid, pillarIndex: number): { fil
 /** Filled status for MiniMap progress dots — pillar blocks strictly track habits only (never titles). */
 export function blockFilled(grid: MandalaGrid, block: number): boolean[] {
   if (block === 4) {
-    // Center hub dots: each active pillar's dot lights up once it has at least one filled habit.
     return Array.from({ length: grid.activePillarCount }, (_, p) => pillarFilledCount(grid, p).filled > 0)
   }
   const p = POS_TO_IDX[block]
@@ -364,9 +397,32 @@ export function isGridBlank(grid: MandalaGrid): boolean {
   return true
 }
 
-/* ───────────────────────── persistence ───────────────────────── */
+/** True when shrinking to (nextP, nextH) hides any pillar title or habit that currently has text. */
+export function wouldShrinkDropContent(grid: MandalaGrid, nextP: number, nextH: number): boolean {
+  const clampedP = clampPillars(nextP)
+  const clampedH = clampHabits(nextH)
+  if (clampedP < grid.activePillarCount) {
+    for (let p = clampedP; p < grid.activePillarCount; p++) {
+      if (grid.pillars[p].title.trim()) return true
+      for (let h = 0; h < grid.habitsPerPillar; h++) {
+        if (grid.pillars[p].habits[h].text.trim()) return true
+      }
+    }
+  }
+  if (clampedH < grid.habitsPerPillar) {
+    const checkP = Math.min(grid.activePillarCount, clampedP)
+    for (let p = 0; p < checkP; p++) {
+      for (let h = clampedH; h < grid.habitsPerPillar; h++) {
+        if (grid.pillars[p].habits[h].text.trim()) return true
+      }
+    }
+  }
+  return false
+}
 
-function loadInitial(): { grids: MandalaGrid[]; activeId: string } {
+/* ───────────────────────── persistence & snapshots ───────────────────────── */
+
+function loadInitial(): MandalaStateSnapshot {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
@@ -385,6 +441,58 @@ function loadInitial(): { grids: MandalaGrid[]; activeId: string } {
   return { grids: [starter], activeId: starter.id }
 }
 
+function loadSnapshots(): LocalSnapshot[] {
+  try {
+    const raw = localStorage.getItem(SNAPSHOTS_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    const result: LocalSnapshot[] = []
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue
+      const r = item as Record<string, unknown>
+      const st = r.state as Record<string, unknown> | undefined
+      if (!st || !Array.isArray(st.grids)) continue
+      const grids = st.grids.map(normalizeGrid).filter(Boolean) as MandalaGrid[]
+      if (!grids.length) continue
+      const activeId = typeof st.activeId === 'string' && grids.some((g) => g.id === st.activeId) ? st.activeId : grids[0].id
+      const activeGrid = grids.find((g) => g.id === activeId) ?? grids[0]
+      result.push({
+        id: typeof r.id === 'string' && r.id ? r.id : uid(),
+        createdAt: typeof r.createdAt === 'number' && Number.isFinite(r.createdAt) ? r.createdAt : Date.now(),
+        reason: typeof r.reason === 'string' && r.reason ? r.reason : 'Automatic snapshot',
+        chartTitle: typeof r.chartTitle === 'string' && r.chartTitle ? r.chartTitle : activeGrid.title,
+        chartCount: typeof r.chartCount === 'number' ? r.chartCount : grids.length,
+        state: { grids, activeId },
+      })
+    }
+    return result.slice(0, MAX_SNAPSHOTS)
+  } catch {
+    return []
+  }
+}
+
+/** Fail-soft snapshot writer: drops oldest snapshots first on quota error and never blocks editing. */
+function persistSnapshots(list: LocalSnapshot[]): { saved: LocalSnapshot[]; quotaHit: boolean } {
+  let candidate = list.slice(0, MAX_SNAPSHOTS)
+  let quotaHit = false
+  while (candidate.length > 0) {
+    try {
+      localStorage.setItem(SNAPSHOTS_KEY, JSON.stringify(candidate))
+      return { saved: candidate, quotaHit }
+    } catch {
+      quotaHit = true
+      candidate = candidate.slice(0, candidate.length - 1)
+    }
+  }
+  try {
+    localStorage.removeItem(SNAPSHOTS_KEY)
+  } catch {
+    /* ignore */
+  }
+  return { saved: [], quotaHit }
+}
+
 export interface AIFillPayload {
   centerGoal?: string
   pillars: { title: string; habits: string[] }[]
@@ -395,10 +503,30 @@ export interface AIFillPayload {
 /* ───────────────────────── the hook ───────────────────────── */
 
 export function useMandalaStore() {
-  const [state, setState] = useState(loadInitial)
-  const { grids, activeId } = state
-  const active = useMemo(() => grids.find((g) => g.id === activeId) ?? grids[0], [grids, activeId])
+  const [history, setHistory] = useState<HistoryState>(() => ({
+    past: [],
+    present: loadInitial(),
+    future: [],
+  }))
+  const [snapshots, setSnapshots] = useState<LocalSnapshot[]>(loadSnapshots)
+  const [storageWarning, setStorageWarning] = useState<string | null>(null)
+
+  const { grids, activeId } = history.present
+  const presentRef = useRef<MandalaStateSnapshot>(history.present)
+  const snapshotsRef = useRef<LocalSnapshot[]>(snapshots)
+  const typingRef = useRef<{ key: string; gridId: string; lastTs: number } | null>(null)
+  const quotaNoticeShownRef = useRef(false)
   const firstWrite = useRef(true)
+
+  const active = useMemo(() => grids.find((g) => g.id === activeId) ?? grids[0], [grids, activeId])
+
+  useEffect(() => {
+    presentRef.current = history.present
+  }, [history.present])
+
+  useEffect(() => {
+    snapshotsRef.current = snapshots
+  }, [snapshots])
 
   useEffect(() => {
     try {
@@ -409,49 +537,169 @@ export function useMandalaStore() {
         firstWrite.current = false
       }
     } catch {
-      /* quota exceeded or private mode — app keeps working in-memory */
+      // Fail-soft: trim local snapshots first to reclaim space, never block editing.
+      const trimmed = snapshotsRef.current.slice(0, Math.max(0, snapshotsRef.current.length - 1))
+      persistSnapshots(trimmed)
+      setSnapshots(trimmed)
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(grids))
+        localStorage.setItem(ACTIVE_KEY, activeId)
+      } catch {
+        if (!quotaNoticeShownRef.current) {
+          quotaNoticeShownRef.current = true
+          setStorageWarning('Browser storage is full — export a JSON backup to avoid losing changes.')
+        }
+      }
     }
   }, [grids, activeId])
 
-  const patchActive = useCallback((fn: (g: MandalaGrid) => MandalaGrid) => {
-    setState((s) => ({
-      ...s,
-      grids: s.grids.map((g) => (g.id === s.activeId ? { ...fn(g), updatedAt: Date.now() } : g)),
-    }))
+  const clearStorageWarning = useCallback(() => setStorageWarning(null), [])
+
+  /** Saves a timestamped snapshot of the current state (newest first, max 5, fail-soft on quota). */
+  const saveSnapshot = useCallback((reason: string, overrideState?: MandalaStateSnapshot) => {
+    const src = cloneState(overrideState ?? presentRef.current)
+    const activeGrid = src.grids.find((g) => g.id === src.activeId) ?? src.grids[0]
+    const entry: LocalSnapshot = {
+      id: uid(),
+      createdAt: Date.now(),
+      reason,
+      chartTitle: activeGrid?.title || 'Untitled Mandala',
+      chartCount: src.grids.length,
+      state: src,
+    }
+    const nextList = [entry, ...snapshotsRef.current].slice(0, MAX_SNAPSHOTS)
+    const { saved, quotaHit } = persistSnapshots(nextList)
+    snapshotsRef.current = saved
+    setSnapshots(saved)
+    if (quotaHit && !quotaNoticeShownRef.current) {
+      quotaNoticeShownRef.current = true
+      setStorageWarning('Browser storage is nearly full — older snapshots were trimmed.')
+    }
   }, [])
+
+  const deleteSnapshot = useCallback((snapshotId: string) => {
+    const next = snapshotsRef.current.filter((s) => s.id !== snapshotId)
+    const { saved } = persistSnapshots(next)
+    snapshotsRef.current = saved
+    setSnapshots(saved)
+  }, [])
+
+  const commitTypingSession = useCallback(() => {
+    typingRef.current = null
+  }, [])
+
+  /** Apply a discrete undoable state transition (pushes previous present to past, clears future). */
+  const commitState = useCallback((fn: (s: MandalaStateSnapshot) => MandalaStateSnapshot) => {
+    typingRef.current = null
+    setHistory((h) => {
+      const next = fn(h.present)
+      if (next === h.present) return h
+      const past = [...h.past, cloneState(h.present)]
+      if (past.length > MAX_HISTORY) past.shift()
+      return { past, present: next, future: [] }
+    })
+  }, [])
+
+  /** Apply a coalesced typing edit in a single cell (one undo entry per typing burst). */
+  const commitTypingEdit = useCallback(
+    (cellKey: string, fn: (s: MandalaStateSnapshot) => MandalaStateSnapshot) => {
+      const now = Date.now()
+      const gridId = presentRef.current.activeId
+      const cur = typingRef.current
+      const coalesce = Boolean(
+        cur && cur.key === cellKey && cur.gridId === gridId && now - cur.lastTs <= TYPING_COALESCE_MS,
+      )
+      typingRef.current = { key: cellKey, gridId, lastTs: now }
+
+      setHistory((h) => {
+        const next = fn(h.present)
+        if (next === h.present) return h
+        if (coalesce) {
+          return { past: h.past, present: next, future: [] }
+        }
+        const past = [...h.past, cloneState(h.present)]
+        if (past.length > MAX_HISTORY) past.shift()
+        return { past, present: next, future: [] }
+      })
+    },
+    [],
+  )
+
+  const undo = useCallback((): boolean => {
+    typingRef.current = null
+    let didUndo = false
+    setHistory((h) => {
+      if (!h.past.length) return h
+      didUndo = true
+      const prev = h.past[h.past.length - 1]
+      const future = [...h.future, cloneState(h.present)]
+      if (future.length > MAX_HISTORY) future.shift()
+      return {
+        past: h.past.slice(0, -1),
+        present: cloneState(prev),
+        future,
+      }
+    })
+    return didUndo
+  }, [])
+
+  const redo = useCallback((): boolean => {
+    typingRef.current = null
+    let didRedo = false
+    setHistory((h) => {
+      if (!h.future.length) return h
+      didRedo = true
+      const next = h.future[h.future.length - 1]
+      const past = [...h.past, cloneState(h.present)]
+      if (past.length > MAX_HISTORY) past.shift()
+      return {
+        past,
+        present: cloneState(next),
+        future: h.future.slice(0, -1),
+      }
+    })
+    return didRedo
+  }, [])
+
+  const patchActive = useCallback(
+    (fn: (g: MandalaGrid) => MandalaGrid) => {
+      commitState((s) => ({
+        ...s,
+        grids: s.grids.map((g) => (g.id === s.activeId ? { ...fn(g), updatedAt: Date.now() } : g)),
+      }))
+    },
+    [commitState],
+  )
 
   const updatePillar = (g: MandalaGrid, p: number, fn: (pl: Pillar) => Pillar): MandalaGrid => ({
     ...g,
     pillars: g.pillars.map((pl, i) => (i === p ? fn(pl) : pl)),
   })
 
-  const setCenterGoal = useCallback((text: string) => patchActive((g) => ({ ...g, centerGoal: text })), [patchActive])
-
-  const setPillarTitle = useCallback(
-    (p: number, text: string) => patchActive((g) => updatePillar(g, p, (pl) => ({ ...pl, title: text }))),
-    [patchActive],
-  )
-
-  const setHabitText = useCallback(
-    (p: number, h: number, text: string) =>
-      patchActive((g) =>
-        updatePillar(g, p, (pl) => ({
-          ...pl,
-          habits: pl.habits.map((hb, j) =>
-            j === h ? { ...hb, text, isFocus: text.trim().length > 0 ? hb.isFocus : false } : hb,
-          ),
-        })),
-      ),
-    [patchActive],
-  )
-
   const setCellText = useCallback(
     (ref: CellRef, text: string) => {
-      if (ref.kind === 'center') setCenterGoal(text)
-      else if (ref.habitIndex === -1) setPillarTitle(ref.pillarIndex, text)
-      else setHabitText(ref.pillarIndex, ref.habitIndex, text)
+      commitTypingEdit(ref.key, (s) => ({
+        ...s,
+        grids: s.grids.map((g) => {
+          if (g.id !== s.activeId) return g
+          const updatedAt = Date.now()
+          if (ref.kind === 'center') return { ...g, centerGoal: text, updatedAt }
+          if (ref.habitIndex === -1) {
+            return { ...updatePillar(g, ref.pillarIndex, (pl) => ({ ...pl, title: text })), updatedAt }
+          }
+          return {
+            ...updatePillar(g, ref.pillarIndex, (pl) => ({
+              ...pl,
+              habits: pl.habits.map((hb, j) =>
+                j === ref.habitIndex ? { ...hb, text, isFocus: text.trim().length > 0 ? hb.isFocus : false } : hb,
+              ),
+            })),
+            updatedAt,
+          }
+        }),
+      }))
     },
-    [setCenterGoal, setPillarTitle, setHabitText],
+    [commitTypingEdit],
   )
 
   const toggleCellFocus = useCallback(
@@ -473,15 +721,28 @@ export function useMandalaStore() {
 
   const setTheme = useCallback((theme: ThemeId) => patchActive((g) => ({ ...g, theme })), [patchActive])
 
-  /** Resize active grid smoothly without losing any previously typed text. */
+  /** Resize active grid smoothly; auto-snapshots before shrinking when content would be hidden. */
   const setGridSize = useCallback(
-    (activePillarCount: number, habitsPerPillar: number) =>
+    (activePillarCount: number, habitsPerPillar: number): { droppedContent: boolean } => {
+      const cur = presentRef.current
+      const curGrid = cur.grids.find((g) => g.id === cur.activeId) ?? cur.grids[0]
+      const nextP = clampPillars(activePillarCount)
+      const nextH = clampHabits(habitsPerPillar)
+      if (!curGrid || (curGrid.activePillarCount === nextP && curGrid.habitsPerPillar === nextH)) {
+        return { droppedContent: false }
+      }
+      const droppedContent = wouldShrinkDropContent(curGrid, nextP, nextH)
+      if (droppedContent) {
+        saveSnapshot(`Before shrinking to ${nextP}×${nextH}`)
+      }
       patchActive((g) => ({
         ...g,
-        activePillarCount: clampPillars(activePillarCount),
-        habitsPerPillar: clampHabits(habitsPerPillar),
-      })),
-    [patchActive],
+        activePillarCount: nextP,
+        habitsPerPillar: nextH,
+      }))
+      return { droppedContent }
+    },
+    [patchActive, saveSnapshot],
   )
 
   const addPillar = useCallback(
@@ -489,8 +750,122 @@ export function useMandalaStore() {
     [patchActive],
   )
 
-  const removePillar = useCallback(
-    () => patchActive((g) => ({ ...g, activePillarCount: clampPillars(g.activePillarCount - 1) })),
+  const removePillar = useCallback((): { droppedContent: boolean } => {
+    const cur = presentRef.current
+    const curGrid = cur.grids.find((g) => g.id === cur.activeId) ?? cur.grids[0]
+    if (!curGrid || curGrid.activePillarCount <= 1) return { droppedContent: false }
+    const nextP = clampPillars(curGrid.activePillarCount - 1)
+    const droppedContent = wouldShrinkDropContent(curGrid, nextP, curGrid.habitsPerPillar)
+    if (droppedContent) {
+      saveSnapshot(`Before removing Pillar ${curGrid.activePillarCount}`)
+    }
+    patchActive((g) => ({ ...g, activePillarCount: clampPillars(g.activePillarCount - 1) }))
+    return { droppedContent }
+  }, [patchActive, saveSnapshot])
+
+  /* ── drag & keyboard reorder (each completed reorder = 1 undo step) ── */
+
+  /** Reorders a habit within its pillar (splice) OR moves/swaps across pillars (star travels with habit). */
+  const moveOrSwapHabit = useCallback(
+    (fromPillar: number, fromHabit: number, toPillar: number, toHabit: number): 'none' | 'reordered' | 'moved' | 'swapped' => {
+      const cur = presentRef.current
+      const curGrid = cur.grids.find((g) => g.id === cur.activeId) ?? cur.grids[0]
+      if (!curGrid) return 'none'
+      if (
+        fromPillar < 0 ||
+        fromPillar >= curGrid.activePillarCount ||
+        toPillar < 0 ||
+        toPillar >= curGrid.activePillarCount ||
+        fromHabit < 0 ||
+        fromHabit >= curGrid.habitsPerPillar ||
+        toHabit < 0 ||
+        toHabit >= curGrid.habitsPerPillar
+      ) {
+        return 'none'
+      }
+      if (fromPillar === toPillar && fromHabit === toHabit) return 'none'
+
+      if (fromPillar === toPillar) {
+        patchActive((g) =>
+          updatePillar(g, fromPillar, (pl) => {
+            const next = [...pl.habits]
+            const [moved] = next.splice(fromHabit, 1)
+            next.splice(toHabit, 0, moved)
+            return { ...pl, habits: next }
+          }),
+        )
+        return 'reordered'
+      }
+
+      const destHabit = curGrid.pillars[toPillar].habits[toHabit]
+      const destOccupied = destHabit.text.trim().length > 0
+
+      patchActive((g) => {
+        const src = g.pillars[fromPillar].habits[fromHabit]
+        const dst = g.pillars[toPillar].habits[toHabit]
+        const replacementForFrom: Habit = destOccupied ? { ...dst } : { id: uid(), text: '', isFocus: false }
+        const replacementForTo: Habit = { ...src }
+
+        return {
+          ...g,
+          pillars: g.pillars.map((pl, idx) => {
+            if (idx === fromPillar) {
+              return { ...pl, habits: pl.habits.map((h, j) => (j === fromHabit ? replacementForFrom : h)) }
+            }
+            if (idx === toPillar) {
+              return { ...pl, habits: pl.habits.map((h, j) => (j === toHabit ? replacementForTo : h)) }
+            }
+            return pl
+          }),
+        }
+      })
+
+      return destOccupied ? 'swapped' : 'moved'
+    },
+    [patchActive],
+  )
+
+  /** Moves a habit into another pillar (first empty slot if available, otherwise swaps with the last active slot). */
+  const moveHabitToPillar = useCallback(
+    (fromPillar: number, fromHabit: number, toPillar: number): 'none' | 'moved' | 'swapped' => {
+      const cur = presentRef.current
+      const curGrid = cur.grids.find((g) => g.id === cur.activeId) ?? cur.grids[0]
+      if (!curGrid || fromPillar === toPillar || toPillar < 0 || toPillar >= curGrid.activePillarCount) {
+        return 'none'
+      }
+      const targetHabits = curGrid.pillars[toPillar].habits.slice(0, curGrid.habitsPerPillar)
+      const emptyIdx = targetHabits.findIndex((h) => !h.text.trim())
+      const destSlot = emptyIdx !== -1 ? emptyIdx : curGrid.habitsPerPillar - 1
+      const outcome = moveOrSwapHabit(fromPillar, fromHabit, toPillar, destSlot)
+      return outcome === 'moved' || outcome === 'swapped' ? outcome : 'none'
+    },
+    [moveOrSwapHabit],
+  )
+
+  /** Reorders active pillars (1 undo step); updates Overview, Center Hub, Focus nav, and exports immediately. */
+  const reorderPillars = useCallback(
+    (fromIndex: number, toIndex: number): boolean => {
+      const cur = presentRef.current
+      const curGrid = cur.grids.find((g) => g.id === cur.activeId) ?? cur.grids[0]
+      if (
+        !curGrid ||
+        fromIndex === toIndex ||
+        fromIndex < 0 ||
+        toIndex < 0 ||
+        fromIndex >= curGrid.activePillarCount ||
+        toIndex >= curGrid.activePillarCount
+      ) {
+        return false
+      }
+      patchActive((g) => {
+        const activeSlice = g.pillars.slice(0, g.activePillarCount)
+        const inactiveSlice = g.pillars.slice(g.activePillarCount)
+        const [moved] = activeSlice.splice(fromIndex, 1)
+        activeSlice.splice(toIndex, 0, moved)
+        return { ...g, pillars: [...activeSlice, ...inactiveSlice] }
+      })
+      return true
+    },
     [patchActive],
   )
 
@@ -523,53 +898,81 @@ export function useMandalaStore() {
 
   /* ── grid management ── */
 
-  const selectGrid = useCallback((id: string) => setState((s) => ({ ...s, activeId: id })), [])
-
-  const createGrid = useCallback((templateId: string, activePillarCount: number, habitsPerPillar: number, title?: string) => {
-    const tpl = TEMPLATES.find((t) => t.id === templateId) ?? BLANK_TEMPLATE
-    setState((s) => {
-      const theme = s.grids.find((g) => g.id === s.activeId)?.theme ?? 'obsidian'
-      const grid = buildGridFromTemplate(tpl, activePillarCount, habitsPerPillar, theme, title)
-      return { grids: [grid, ...s.grids], activeId: grid.id }
+  const selectGrid = useCallback((id: string) => {
+    typingRef.current = null
+    setHistory((h) => {
+      if (h.present.activeId === id) return h
+      return { ...h, present: { ...h.present, activeId: id } }
     })
   }, [])
+
+  const createGrid = useCallback(
+    (templateId: string, activePillarCount: number, habitsPerPillar: number, title?: string): { hadExistingContent: boolean } => {
+      const tpl = TEMPLATES.find((t) => t.id === templateId) ?? BLANK_TEMPLATE
+      const cur = presentRef.current
+      const curGrid = cur.grids.find((g) => g.id === cur.activeId) ?? cur.grids[0]
+      const hadExistingContent = Boolean(curGrid && !isGridBlank(curGrid))
+      if (hadExistingContent) {
+        saveSnapshot(`Before loading ${tpl.isExample ? tpl.name : 'new chart'}`)
+      }
+      commitState((s) => {
+        const theme = s.grids.find((g) => g.id === s.activeId)?.theme ?? 'obsidian'
+        const grid = buildGridFromTemplate(tpl, activePillarCount, habitsPerPillar, theme, title)
+        return { grids: [grid, ...s.grids], activeId: grid.id }
+      })
+      return { hadExistingContent }
+    },
+    [commitState, saveSnapshot],
+  )
 
   const renameGrid = useCallback(
     (id: string, title: string) =>
-      setState((s) => ({ ...s, grids: s.grids.map((g) => (g.id === id ? { ...g, title, updatedAt: Date.now() } : g)) })),
-    [],
+      commitState((s) => ({
+        ...s,
+        grids: s.grids.map((g) => (g.id === id ? { ...g, title, updatedAt: Date.now() } : g)),
+      })),
+    [commitState],
   )
 
-  const duplicateGrid = useCallback((id: string) => {
-    setState((s) => {
-      const src = s.grids.find((g) => g.id === id)
-      if (!src) return s
-      const now = Date.now()
-      const copy: MandalaGrid = {
-        ...src,
-        id: uid(),
-        title: `${src.title} (copy)`,
-        createdAt: now,
-        updatedAt: now,
-        pillars: src.pillars.map((p) => ({ ...p, id: uid(), habits: p.habits.map((h) => ({ ...h, id: uid() })) })),
-      }
-      const idx = s.grids.findIndex((g) => g.id === id)
-      const next = [...s.grids]
-      next.splice(idx + 1, 0, copy)
-      return { grids: next, activeId: copy.id }
-    })
-  }, [])
+  const duplicateGrid = useCallback(
+    (id: string) => {
+      commitState((s) => {
+        const src = s.grids.find((g) => g.id === id)
+        if (!src) return s
+        const now = Date.now()
+        const copy: MandalaGrid = {
+          ...src,
+          id: uid(),
+          title: `${src.title} (copy)`,
+          createdAt: now,
+          updatedAt: now,
+          pillars: src.pillars.map((p) => ({ ...p, id: uid(), habits: p.habits.map((h) => ({ ...h, id: uid() })) })),
+        }
+        const idx = s.grids.findIndex((g) => g.id === id)
+        const next = [...s.grids]
+        next.splice(idx + 1, 0, copy)
+        return { grids: next, activeId: copy.id }
+      })
+    },
+    [commitState],
+  )
 
-  const deleteGrid = useCallback((id: string) => {
-    setState((s) => {
-      const remaining = s.grids.filter((g) => g.id !== id)
-      if (!remaining.length) {
-        const fresh = buildStarterGrid()
-        return { grids: [fresh], activeId: fresh.id }
-      }
-      return { grids: remaining, activeId: s.activeId === id ? remaining[0].id : s.activeId }
-    })
-  }, [])
+  const deleteGrid = useCallback(
+    (id: string) => {
+      const cur = presentRef.current
+      const target = cur.grids.find((g) => g.id === id)
+      saveSnapshot(`Before deleting “${target?.title || 'chart'}”`)
+      commitState((s) => {
+        const remaining = s.grids.filter((g) => g.id !== id)
+        if (!remaining.length) {
+          const fresh = buildStarterGrid()
+          return { grids: [fresh], activeId: fresh.id }
+        }
+        return { grids: remaining, activeId: s.activeId === id ? remaining[0].id : s.activeId }
+      })
+    },
+    [commitState, saveSnapshot],
+  )
 
   const exportBackup = useCallback(() => {
     const payload = {
@@ -590,18 +993,46 @@ export function useMandalaStore() {
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }, [grids, activeId])
 
-  const restoreBackup = useCallback((incomingGrids: MandalaGrid[], incomingActiveId?: string) => {
-    if (!incomingGrids.length) return
-    const nextActiveId =
-      incomingActiveId && incomingGrids.some((g) => g.id === incomingActiveId)
-        ? incomingActiveId
-        : incomingGrids[0].id
-    setState({ grids: incomingGrids, activeId: nextActiveId })
-  }, [])
+  const restoreBackup = useCallback(
+    (incomingGrids: MandalaGrid[], incomingActiveId?: string) => {
+      if (!incomingGrids.length) return
+      saveSnapshot('Before JSON import')
+      const nextActiveId =
+        incomingActiveId && incomingGrids.some((g) => g.id === incomingActiveId)
+          ? incomingActiveId
+          : incomingGrids[0].id
+      commitState(() => ({ grids: incomingGrids, activeId: nextActiveId }))
+    },
+    [commitState, saveSnapshot],
+  )
+
+  const restoreSnapshot = useCallback(
+    (snapshotId: string): LocalSnapshot | null => {
+      const snap = snapshotsRef.current.find((s) => s.id === snapshotId)
+      if (!snap) return null
+      const restored = cloneState(snap.state)
+      commitState(() => restored)
+      return snap
+    },
+    [commitState],
+  )
 
   return {
     grids,
     active,
+    canUndo: history.past.length > 0,
+    canRedo: history.future.length > 0,
+    undoCount: history.past.length,
+    redoCount: history.future.length,
+    undo,
+    redo,
+    commitTypingSession,
+    snapshots,
+    saveSnapshot,
+    restoreSnapshot,
+    deleteSnapshot,
+    storageWarning,
+    clearStorageWarning,
     selectGrid,
     createGrid,
     renameGrid,
@@ -615,6 +1046,9 @@ export function useMandalaStore() {
     setGridSize,
     addPillar,
     removePillar,
+    moveOrSwapHabit,
+    moveHabitToPillar,
+    reorderPillars,
     applyAIFill,
   }
 }

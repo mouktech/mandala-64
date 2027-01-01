@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { Maximize2 } from 'lucide-react'
+import { GripVertical, Maximize2 } from 'lucide-react'
 import type { CellRef, MandalaGrid } from '../types/grid'
 import {
   getCenterHubCells,
@@ -149,6 +149,7 @@ export function MandalaFullGrid({
   const H = grid.habitsPerPillar
   const isEdit = interaction === 'edit'
   const isPartial = P !== 3 && P !== 8
+  const drag = controller.activeDrag
 
   const sizeStyle = isEdit
     ? {
@@ -164,7 +165,11 @@ export function MandalaFullGrid({
     ? 'overflow-hidden rounded-[9px] border border-block/80 shadow-[0_18px_40px_-24px_rgb(0_0_0/0.45)]'
     : ''
 
-  const wrapBlock = (blockId: number, label: string, content: React.ReactNode) => {
+  const wrapBlock = (blockId: number, label: string, content: React.ReactNode, pillarIndex?: number) => {
+    const isPillar = pillarIndex !== undefined
+    const isPillarSource = isPillar && drag?.payload.type === 'pillar' && drag.payload.pillarIndex === pillarIndex
+    const isPillarDrop = isPillar && drag?.hover?.type === 'pillar' && drag.hover.pillarIndex === pillarIndex
+
     if (!isEdit) {
       const isActive = activeBlock === blockId
       return (
@@ -184,9 +189,54 @@ export function MandalaFullGrid({
       )
     }
     return (
-      <div key={`block-${blockId}`} className={`group/block relative aspect-square min-h-0 min-w-0 ${blockFrameClass}`}>
+      <div
+        key={`block-${blockId}`}
+        data-drop-pillar={isPillar ? String(pillarIndex) : undefined}
+        data-drop-active={isPillarDrop ? 'true' : undefined}
+        className={`group/block relative aspect-square min-h-0 min-w-0 transition-all duration-150 ${blockFrameClass} ${
+          isPillarSource ? 'opacity-40 scale-[0.97]' : ''
+        } ${isPillarDrop ? 'z-20 ring-2 ring-accent' : ''}`}
+      >
         {content}
-        {/* Positioned bottom-right so it NEVER collides with top-right Star buttons */}
+
+        {/* Pillar drop indicator overlay */}
+        {isPillarDrop && (
+          <span className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-accent/15">
+            <span className="rounded-md bg-accent px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-wider text-on-accent shadow-lg">
+              Move Pillar Here
+            </span>
+          </span>
+        )}
+
+        {/* Bottom-left Pillar drag / reorder handle (touch-safe, never collides with top-left/top-right habit controls or bottom-right Expand) */}
+        {isPillar && P > 1 && (
+          <button
+            type="button"
+            data-drag-handle={`pillar-${pillarIndex}`}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) =>
+              controller.onStartDrag(
+                { type: 'pillar', pillarIndex, label },
+                e,
+                () => controller.onOpenReorder({ type: 'pillar', pillarIndex }),
+              )
+            }
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                e.stopPropagation()
+                controller.onOpenReorder({ type: 'pillar', pillarIndex })
+              }
+            }}
+            title={`Drag to reorder “${label}” (or click for Move options)`}
+            aria-label={`Drag or press Enter to reorder pillar ${label}`}
+            className="absolute bottom-1.5 left-1.5 z-20 grid h-6 w-6 touch-none cursor-grab place-items-center rounded-md border border-line bg-raised/95 text-muted opacity-70 shadow-lg backdrop-blur transition-all duration-150 hover:border-block hover:text-ink active:cursor-grabbing focus-visible:opacity-100 lg:opacity-0 lg:group-hover/block:opacity-100"
+          >
+            <GripVertical className="h-3 w-3" strokeWidth={2.25} />
+          </button>
+        )}
+
+        {/* Bottom-right Expand to Focus button (never collides with top-right Star buttons) */}
         <button
           type="button"
           data-expand-block={blockId}
@@ -228,6 +278,7 @@ export function MandalaFullGrid({
             blockId,
             label,
             <PillarInner header={header} habits={habits} controller={controller} interactive={isEdit} largeCells />,
+            pIdx,
           )
         })}
 
@@ -264,7 +315,12 @@ export function MandalaFullGrid({
         const blockId = IDX_TO_POS[pIdx]
         const { header, habits } = getPillarBlockCells(grid, pIdx)
         const label = grid.pillars[pIdx].title || `Pillar ${pIdx + 1}`
-        return wrapBlock(blockId, label, <PillarInner header={header} habits={habits} controller={controller} interactive={isEdit} />)
+        return wrapBlock(
+          blockId,
+          label,
+          <PillarInner header={header} habits={habits} controller={controller} interactive={isEdit} />,
+          pIdx,
+        )
       })}
     </div>
   )
