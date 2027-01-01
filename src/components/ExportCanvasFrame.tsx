@@ -501,26 +501,29 @@ function PhoneFocusOnlyFrame({ grid, opts, width, height }: { grid: MandalaGrid;
   const habitFont = useTwoCols ? 42 : starred.length <= 4 ? 54 : starred.length <= 6 ? 48 : 44
   const pillarFont = useTwoCols ? 23 : 26
   const cardPad = useTwoCols ? '30px 28px' : starred.length <= 4 ? '40px 44px' : '32px 40px'
+  const isCompact = visible.length <= 3
 
   return (
     <div
       data-phone-layout="focus"
+      data-centered={isCompact ? 'true' : undefined}
       style={{
         position: 'absolute',
         top: Math.round(height * 0.3),
         left: 0,
         right: 0,
         bottom: 96,
-        padding: '0 88px',
+        padding: isCompact ? '0 88px 64px' : '0 88px',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
+        justifyContent: isCompact ? 'center' : 'flex-start',
         width,
         boxSizing: 'border-box',
       }}
     >
       {/* Header: optional subtitle + large Core Goal */}
-      <div style={{ textAlign: 'center', maxWidth: 960, marginBottom: 56 }}>
+      <div style={{ textAlign: 'center', maxWidth: 960, marginBottom: isCompact ? 64 : 56 }}>
         {opts.subtitle && (
           <div
             style={{

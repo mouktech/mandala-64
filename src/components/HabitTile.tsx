@@ -1,7 +1,9 @@
 import { memo, useEffect, useRef } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
 import { Plus, Star } from 'lucide-react'
 import type { CellRef } from '../types/grid'
+
+const MAX_TILE_CHARS = 80
+const COUNTER_THRESHOLD = 55
 
 /** Shared interaction controller passed from App to every grid renderer. */
 export interface TileController {
@@ -19,7 +21,7 @@ interface HabitTileProps {
   cell: CellRef
   size: 'sm' | 'md' | 'lg'
   controller: TileController
-  /** When false the tile is purely visual (e.g. mobile Bird's-Eye navigation mode). */
+  /** When false the tile is purely visual (e.g. tablet Bird's-Eye navigation mode). */
   interactive?: boolean
   className?: string
 }
@@ -29,6 +31,7 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const empty = !cell.text.trim()
   const dim = controller.dimOthers && cell.kind === 'habit' && !cell.isFocus
+  const charCount = cell.text.length
 
   useEffect(() => {
     if (!editing) return
@@ -54,6 +57,7 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
   ].join(' ')
 
   const showPlaceholder = empty && !editing
+  const showInteractiveStar = interactive && cell.focusable
 
   return (
     <div
@@ -80,7 +84,7 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
           ref={inputRef}
           value={cell.text}
           rows={1}
-          maxLength={80}
+          maxLength={MAX_TILE_CHARS}
           aria-label={`Edit ${cell.placeholder}`}
           placeholder={cell.placeholder}
           className="tile-input placeholder:opacity-50"
@@ -130,46 +134,65 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
         <span className="tile-text">{cell.text}</span>
       )}
 
-      {/* Focus marker */}
-      <AnimatePresence>
-        {cell.isFocus && !editing && (
-          <motion.span
-            key="star"
-            initial={{ scale: 0, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 0, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 520, damping: 26 }}
-            className={`pointer-events-none absolute text-accent ${
-              size === 'sm' ? 'right-[0.35em] top-[0.35em]' : size === 'md' ? 'right-1.5 top-1.5' : 'right-2 top-2'
-            }`}
-            aria-hidden
-          >
-            {size === 'sm' ? (
-              <span className="block h-[0.42em] w-[0.42em] rounded-full bg-accent shadow-[0_0_6px_rgb(var(--accent)/0.9)]" />
-            ) : (
-              <Star className={size === 'md' ? 'h-3 w-3 fill-current' : 'h-3.5 w-3.5 fill-current'} />
-            )}
-          </motion.span>
-        )}
-      </AnimatePresence>
-
-      {/* Focus toggle while editing */}
-      {editing && cell.focusable && (
-        <button
-          type="button"
-          title={cell.isFocus ? 'Remove focus highlight' : 'Mark as focus habit'}
-          aria-label={cell.isFocus ? 'Remove focus highlight' : 'Mark as focus habit'}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => controller.onToggleFocus(cell)}
-          className={`absolute z-10 grid place-items-center rounded-full border transition ${
-            size === 'sm' ? 'right-0.5 top-0.5 h-5 w-5' : size === 'md' ? 'right-1 top-1 h-6 w-6' : 'right-1.5 top-1.5 h-8 w-8'
-          } ${
-            cell.isFocus
-              ? 'border-accent bg-accent text-on-accent'
-              : 'border-line bg-raised text-muted hover:border-accent hover:text-accent'
+      {/* Subtle character counter when approaching max length */}
+      {editing && charCount >= COUNTER_THRESHOLD && (
+        <span
+          aria-live="polite"
+          className={`pointer-events-none absolute bottom-0.5 left-1 rounded px-1 text-[9.5px] font-bold tabular-nums leading-tight ${
+            charCount >= MAX_TILE_CHARS - 5
+              ? 'bg-accent/15 text-accent'
+              : cell.kind === 'center'
+                ? 'bg-black/25 text-on-accent/85'
+                : 'bg-raised/85 text-muted'
           }`}
         >
-          <Star className={size === 'sm' ? 'h-3 w-3' : size === 'md' ? 'h-3.5 w-3.5' : 'h-4 w-4'} fill={cell.isFocus ? 'currentColor' : 'none'} />
+          {charCount}/{MAX_TILE_CHARS}
+        </span>
+      )}
+
+      {/* Non-interactive visual star marker (e.g. tablet Bird's-Eye) */}
+      {!interactive && cell.isFocus && (
+        <span
+          className={`pointer-events-none absolute text-accent ${
+            size === 'sm' ? 'right-[0.35em] top-[0.35em]' : size === 'md' ? 'right-1.5 top-1.5' : 'right-2 top-2'
+          }`}
+          aria-hidden
+        >
+          <Star className={size === 'sm' ? 'h-2.5 w-2.5 fill-current' : 'h-3 w-3 fill-current'} />
+        </span>
+      )}
+
+      {/* Dedicated top-right Focus Star button (z-10, stopPropagation, never overlaps bottom-right Expand) */}
+      {showInteractiveStar && (
+        <button
+          type="button"
+          data-star-btn={cell.key}
+          title={cell.isFocus ? 'Remove focus highlight' : 'Mark as focus habit'}
+          aria-label={cell.isFocus ? 'Remove focus highlight' : 'Mark as focus habit'}
+          aria-pressed={cell.isFocus}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.stopPropagation()
+            controller.onToggleFocus(cell)
+          }}
+          className={`absolute z-10 grid place-items-center rounded-full transition-all duration-150 ${
+            size === 'sm'
+              ? 'right-0.5 top-0.5 h-5 w-5'
+              : size === 'md'
+                ? 'right-1 top-1 h-6 w-6'
+                : 'right-1.5 top-1.5 h-7 w-7'
+          } ${
+            cell.isFocus
+              ? 'bg-accent/15 text-accent opacity-100 hover:bg-accent/25'
+              : editing
+                ? 'border border-line bg-raised text-muted opacity-100 hover:border-accent hover:text-accent'
+                : 'bg-raised/85 text-muted opacity-0 hover:text-accent focus-visible:opacity-100 group-hover/tile:opacity-100'
+          }`}
+        >
+          <Star
+            className={size === 'sm' ? 'h-3 w-3' : size === 'md' ? 'h-3.5 w-3.5' : 'h-4 w-4'}
+            fill={cell.isFocus ? 'currentColor' : 'none'}
+          />
         </button>
       )}
     </div>

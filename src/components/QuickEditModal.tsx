@@ -100,7 +100,19 @@ export function QuickEditModal({ cell, pillarTitle, suggestions = [], onSave, on
       {cell && (
         <form id="quick-edit-form" onSubmit={handleSubmit} className="space-y-4">
           <label className="block">
-            <span className="label-xs">{cell.kind === 'center' ? 'Goal' : cell.kind === 'pillar' ? 'Pillar Name' : 'Habit'}</span>
+            <span className="flex items-center justify-between gap-2">
+              <span className="label-xs">{cell.kind === 'center' ? 'Goal' : cell.kind === 'pillar' ? 'Pillar Name' : 'Habit'}</span>
+              {draft.length >= 45 && (
+                <span
+                  data-char-counter="quick-edit"
+                  className={`font-mono text-[11px] font-semibold tabular-nums ${
+                    draft.length >= 75 ? 'text-accent' : 'text-muted'
+                  }`}
+                >
+                  {draft.length}/80
+                </span>
+              )}
+            </span>
             <input
               ref={inputRef}
               id="quick-edit-input"

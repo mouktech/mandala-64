@@ -1,11 +1,15 @@
-import { HardDrive, Info, Lock, MessageSquare } from 'lucide-react'
+import { useState } from 'react'
+import { Check, Copy, HardDrive, Info, Lock, Mail } from 'lucide-react'
 import { ModalShell } from './ModalShell'
+
+const CONTACT_EMAIL = 'moukthik.sakha@gmail.com'
+const MAILTO_HREF = `mailto:${CONTACT_EMAIL}?subject=Mandala%2064%20Feedback`
 
 interface Props {
   open: boolean
   onClose: () => void
-  onOpenFeedback: () => void
   onOpenBackup: () => void
+  onToast?: (msg: string) => void
 }
 
 const STEPS = [
@@ -27,7 +31,25 @@ const STEPS = [
   },
 ]
 
-export function AboutModal({ open, onClose, onOpenFeedback, onOpenBackup }: Props) {
+export function AboutModal({ open, onClose, onOpenBackup, onToast }: Props) {
+  const [copied, setCopied] = useState(false)
+
+  const copyEmail = async () => {
+    try {
+      await navigator.clipboard.writeText(CONTACT_EMAIL)
+    } catch {
+      const ta = document.createElement('textarea')
+      ta.value = CONTACT_EMAIL
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      ta.remove()
+    }
+    setCopied(true)
+    onToast?.('Email copied to clipboard')
+    setTimeout(() => setCopied(false), 2200)
+  }
+
   return (
     <ModalShell
       open={open}
@@ -40,27 +62,13 @@ export function AboutModal({ open, onClose, onOpenFeedback, onOpenBackup }: Prop
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <span className="text-[12px] text-muted">Built by mouktech</span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              id="about-feedback-btn"
-              onClick={() => {
-                onClose()
-                onOpenFeedback()
-              }}
-              className="btn btn-outline h-8 px-3 text-[12.5px]"
-            >
-              <MessageSquare className="h-3.5 w-3.5 text-accent" />
-              Send Feedback
-            </button>
-            <button type="button" className="btn btn-accent h-8 px-3.5 text-[12.5px]" onClick={onClose}>
-              Got it
-            </button>
-          </div>
+          <button type="button" className="btn btn-accent h-8 px-3.5 text-[12.5px]" onClick={onClose}>
+            Got it
+          </button>
         </div>
       }
     >
-      <div className="space-y-5">
+      <div className="space-y-4">
         <section>
           <p className="label-xs mb-1.5">What is this?</p>
           <p className="text-[13.5px] leading-relaxed text-ink">
@@ -70,8 +78,8 @@ export function AboutModal({ open, onClose, onOpenFeedback, onOpenBackup }: Prop
         </section>
 
         <section>
-          <p className="label-xs mb-2.5">How to use it</p>
-          <ol className="space-y-2.5">
+          <p className="label-xs mb-2">How to use it</p>
+          <ol className="space-y-2">
             {STEPS.map((step, i) => (
               <li
                 key={step.title}
@@ -109,6 +117,29 @@ export function AboutModal({ open, onClose, onOpenFeedback, onOpenBackup }: Prop
             <HardDrive className="h-3.5 w-3.5 text-accent" />
             Backup / Restore
           </button>
+        </section>
+
+        {/* Quiet email contact right above the "Built by mouktech" footer */}
+        <section className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-cell px-3.5 py-2.5">
+          <div className="min-w-0">
+            <p className="label-xs">Feedback & ideas</p>
+            <p className="mt-0.5 select-all truncate font-mono text-[12.5px] font-semibold text-ink">{CONTACT_EMAIL}</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              id="about-copy-email-btn"
+              onClick={copyEmail}
+              className={`btn h-8 px-2.5 text-[12px] ${copied ? 'btn-on border' : 'btn-outline'}`}
+            >
+              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? 'Copied!' : 'Copy'}
+            </button>
+            <a href={MAILTO_HREF} className="btn btn-outline h-8 px-2.5 text-[12px]">
+              <Mail className="h-3.5 w-3.5 text-accent" />
+              Email
+            </a>
+          </div>
         </section>
       </div>
     </ModalShell>

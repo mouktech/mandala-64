@@ -12,7 +12,7 @@ import { HabitTile, type TileController } from './HabitTile'
 interface Props {
   grid: MandalaGrid
   controller: TileController
-  /** 'edit' = desktop inline editing; 'navigate' = mobile Bird's-Eye (tap a block to zoom). */
+  /** 'edit' = desktop/mobile direct cell interaction; 'navigate' = tablet Bird's-Eye (tap a block to zoom). */
   interaction: 'edit' | 'navigate'
   activeBlock?: number
   onZoomBlock: (block: number) => void
@@ -29,18 +29,34 @@ function QuietCell() {
   )
 }
 
-/** Center Hub inner 3×3 block: Core Goal dead-center (slot 4) with active Pillars placed symmetrically. */
+/** Center Hub inner block: compact 2×2 for 1–3 pillars; symmetrical 3×3 for 4–8 pillars. */
 function CenterHubInner({
   grid,
   controller,
   interactive,
+  compact,
 }: {
   grid: MandalaGrid
   controller: TileController
   interactive: boolean
+  compact: boolean
 }) {
   const { center, pillars } = getCenterHubCells(grid)
   const P = grid.activePillarCount
+
+  if (compact) {
+    return (
+      <div className="grid h-full w-full grid-cols-2 grid-rows-2 gap-px bg-line">
+        <HabitTile cell={center} size="md" controller={controller} interactive={interactive} />
+        {pillars.map((cell) => (
+          <HabitTile key={cell.key} cell={cell} size="md" controller={controller} interactive={interactive} />
+        ))}
+        {Array.from({ length: Math.max(0, 3 - pillars.length) }, (_, i) => (
+          <QuietCell key={`hub-c-${i}`} />
+        ))}
+      </div>
+    )
+  }
 
   return (
     <div className="grid h-full w-full grid-cols-3 grid-rows-3 gap-px bg-line">
@@ -58,9 +74,9 @@ function CenterHubInner({
 }
 
 /**
- * Pillar mini-block inside the 3×3 Mandala macro-grid:
+ * Pillar mini-block:
  * - 2–3 habits → balanced 2×2 square (Pillar anchor at top-left)
- * - 4–5 habits → balanced 2×3 mini-block (Pillar anchor at top-left, equal-height cell)
+ * - 4–5 habits → balanced 2×3 mini-block (Pillar anchor at top-left)
  * - 6–8 habits → classic 3×3 Harada mini-block (Pillar anchor dead-center at slot 4)
  */
 function PillarInner({
@@ -68,31 +84,32 @@ function PillarInner({
   habits,
   controller,
   interactive,
+  largeCells = false,
 }: {
   header: CellRef
   habits: CellRef[]
   controller: TileController
   interactive: boolean
+  largeCells?: boolean
 }) {
   const H = habits.length
+  const tileSize = largeCells ? 'md' : 'sm'
 
-  // 6–8 habits: true 3×3 Harada mini-block with Pillar Title dead-center
   if (H >= 6) {
     return (
       <div className="grid h-full w-full grid-cols-3 grid-rows-3 gap-px bg-line">
         {Array.from({ length: 9 }, (_, slot) => {
           if (slot === 4) {
-            return <HabitTile key={header.key} cell={header} size="sm" controller={controller} interactive={interactive} />
+            return <HabitTile key={header.key} cell={header} size={tileSize} controller={controller} interactive={interactive} />
           }
           const hIdx = slotToPillarIndex(H, slot)
           if (hIdx === -1) return <QuietCell key={`h-empty-${slot}`} />
-          return <HabitTile key={habits[hIdx].key} cell={habits[hIdx]} size="sm" controller={controller} interactive={interactive} />
+          return <HabitTile key={habits[hIdx].key} cell={habits[hIdx]} size={tileSize} controller={controller} interactive={interactive} />
         })}
       </div>
     )
   }
 
-  // 4–5 habits: balanced 2×3 mini-block (6 cells; Pillar Title as distinct anchor cell)
   if (H >= 4) {
     return (
       <div className="grid h-full w-full grid-cols-2 grid-rows-3 gap-px bg-line">
@@ -105,7 +122,6 @@ function PillarInner({
     )
   }
 
-  // 2–3 habits: balanced 2×2 square mini-block
   return (
     <div className="grid h-full w-full grid-cols-2 grid-rows-2 gap-px bg-line">
       <HabitTile cell={header} size="md" controller={controller} interactive={interactive} />
@@ -132,8 +148,8 @@ export function MandalaFullGrid({
 
   const sizeStyle = isEdit
     ? {
-        width: 'min(calc(100dvh - 156px), calc(100vw - 48px), 740px)',
-        height: 'min(calc(100dvh - 156px), calc(100vw - 48px), 740px)',
+        width: 'min(calc(100dvh - 180px), calc(100vw - 32px), 720px)',
+        height: 'min(calc(100dvh - 180px), calc(100vw - 32px), 720px)',
       }
     : {
         width: 'min(calc(100vw - 24px), calc(100dvh - 240px), 620px)',
@@ -162,12 +178,17 @@ export function MandalaFullGrid({
     return (
       <div key={`block-${blockId}`} className="group/block relative aspect-square min-h-0 min-w-0">
         {content}
+        {/* Positioned bottom-right so it NEVER collides with top-right Star buttons */}
         <button
           type="button"
-          onClick={() => onZoomBlock(blockId)}
-          title={`Focus on “${label}”`}
+          data-expand-block={blockId}
+          onClick={(e) => {
+            e.stopPropagation()
+            onZoomBlock(blockId)
+          }}
+          title={`Open “${label}” in Focus view`}
           aria-label={`Open ${label} in Focus view`}
-          className="absolute right-1.5 top-1.5 z-20 hidden h-6 w-6 translate-y-0.5 place-items-center rounded-md border border-line bg-raised/95 text-muted opacity-0 shadow-lg backdrop-blur transition-all duration-200 hover:border-block hover:text-ink focus-visible:opacity-100 group-hover/block:translate-y-0 group-hover/block:opacity-100 lg:grid"
+          className="absolute bottom-1.5 right-1.5 z-20 hidden h-6 w-6 place-items-center rounded-md border border-line bg-raised/95 text-muted opacity-0 shadow-lg backdrop-blur transition-all duration-150 hover:border-block hover:text-ink focus-visible:opacity-100 group-hover/block:opacity-100 lg:grid"
         >
           <Maximize2 className="h-3 w-3" strokeWidth={2.25} />
         </button>
@@ -175,23 +196,72 @@ export function MandalaFullGrid({
     )
   }
 
+  /* ── Balanced 2×2 outer grid for 1–3 pillars (eliminates 5 oversized empty grey boxes!) ── */
+  if (P <= 3) {
+    return (
+      <div
+        data-mandala-grid="2x2"
+        className={`cq grid aspect-square grid-cols-2 grid-rows-2 gap-[2.5px] overflow-hidden rounded-[12px] border border-block/80 bg-block shadow-[0_40px_80px_-40px_rgb(0_0_0/0.6)] sm:gap-[3px] ${className}`}
+        style={sizeStyle}
+        role="grid"
+        aria-label={`Mandala chart, ${P} pillar${P === 1 ? '' : 's'} by ${H} habits`}
+      >
+        {wrapBlock(4, 'Core goal', <CenterHubInner grid={grid} controller={controller} interactive={isEdit} compact />)}
+
+        {Array.from({ length: P }, (_, pIdx) => {
+          const blockId = IDX_TO_POS[pIdx]
+          const { header, habits } = getPillarBlockCells(grid, pIdx)
+          const label = grid.pillars[pIdx].title || `Pillar ${pIdx + 1}`
+          return wrapBlock(
+            blockId,
+            label,
+            <PillarInner header={header} habits={habits} controller={controller} interactive={isEdit} largeCells />,
+          )
+        })}
+
+        {/* For 1–2 pillars, fill remaining 2×2 spot(s) with a single subtle Add Pillar card / quiet spacer */}
+        {Array.from({ length: 3 - P }, (_, idx) =>
+          idx === 0 && onAddPillar ? (
+            <button
+              key="add-pillar-2x2"
+              type="button"
+              onClick={onAddPillar}
+              title={`Add Pillar ${P + 1}`}
+              aria-label={`Add Pillar ${P + 1}`}
+              className="group/add flex aspect-square flex-col items-center justify-center gap-1.5 bg-surface/65 p-3 text-muted/65 transition hover:bg-accent/[0.06] hover:text-accent"
+            >
+              <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-line/80 transition group-hover/add:border-accent/55">
+                <Plus className="h-5 w-5" strokeWidth={1.75} />
+                <span className="text-[12px] font-semibold">Add Pillar {P + 1}</span>
+              </span>
+            </button>
+          ) : (
+            <div key={`quiet-2x2-${idx}`} className="flex aspect-square items-center justify-center bg-surface/45">
+              <span className="h-1.5 w-1.5 rounded-full bg-block/25" />
+            </div>
+          ),
+        )}
+      </div>
+    )
+  }
+
+  /* ── Symmetrical 3×3 outer Mandala for 4–8 pillars (Center Hub dead-center at slot 4) ── */
   return (
     <div
-      data-mandala-grid="true"
+      data-mandala-grid="3x3"
       className={`cq grid aspect-square grid-cols-3 grid-rows-3 gap-[2px] overflow-hidden rounded-[10px] border border-block/80 bg-block shadow-[0_40px_80px_-40px_rgb(0_0_0/0.6)] sm:gap-[3px] ${className}`}
       style={sizeStyle}
       role="grid"
       aria-label={`Mandala chart, ${P} pillars by ${H} habits`}
     >
       {Array.from({ length: 9 }, (_, slot) => {
-        // Slot 4 is ALWAYS the Center Goal Hub
         if (slot === 4) {
-          return wrapBlock(4, 'Core goal', <CenterHubInner grid={grid} controller={controller} interactive={isEdit} />)
+          return wrapBlock(4, 'Core goal', <CenterHubInner grid={grid} controller={controller} interactive={isEdit} compact={false} />)
         }
 
         const pIdx = slotToPillarIndex(P, slot)
         if (pIdx === -1) {
-          // Unused outer slot in live editor: subtle dashed "+ Add Pillar" button
+          // Subtle, low-contrast unused slot (expands cleanly on hover without overwhelming active pillars)
           return onAddPillar ? (
             <button
               key={`add-slot-${slot}`}
@@ -199,15 +269,17 @@ export function MandalaFullGrid({
               onClick={onAddPillar}
               title={`Add Pillar ${P + 1}`}
               aria-label={`Add Pillar ${P + 1}`}
-              className="group/add flex aspect-square flex-col items-center justify-center gap-1.5 bg-surface/75 p-2 text-muted/55 transition hover:bg-accent/[0.06] hover:text-accent"
+              className="group/add flex aspect-square flex-col items-center justify-center bg-surface/45 p-2 text-muted/40 transition hover:bg-accent/[0.06] hover:text-accent"
             >
-              <span className="flex h-full w-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-line/80 transition group-hover/add:border-accent/55">
-                <Plus className="h-4 w-4 sm:h-5 sm:w-5" strokeWidth={1.75} />
-                <span className="hidden text-[10.5px] font-semibold tracking-tight sm:inline">Add Pillar</span>
+              <span className="flex h-full w-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-line/50 transition group-hover/add:border-accent/55">
+                <Plus className="h-4 w-4 opacity-70 transition group-hover/add:opacity-100" strokeWidth={1.75} />
+                <span className="hidden text-[10px] font-semibold tracking-tight opacity-0 transition group-hover/add:opacity-100 sm:inline">
+                  Add Pillar
+                </span>
               </span>
             </button>
           ) : (
-            <div key={`spacer-${slot}`} className="aspect-square bg-surface/55" />
+            <div key={`spacer-${slot}`} className="aspect-square bg-surface/45" />
           )
         }
 

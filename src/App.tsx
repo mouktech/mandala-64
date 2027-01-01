@@ -25,7 +25,6 @@ import { HabitSuggestionsBar } from './components/HabitSuggestionsBar'
 import { TemplateModal } from './components/TemplateModal'
 import { FillWithAIModal } from './components/FillWithAIModal'
 import { ExportStudioModal } from './components/ExportStudioModal'
-import { FeedbackModal } from './components/FeedbackModal'
 import { AboutModal } from './components/AboutModal'
 import { BackupModal } from './components/BackupModal'
 import { QuickEditModal } from './components/QuickEditModal'
@@ -55,7 +54,6 @@ export default function App() {
   const [aiOpen, setAiOpen] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const [aboutOpen, setAboutOpen] = useState(false)
-  const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [backupOpen, setBackupOpen] = useState(false)
 
   const [toast, setToast] = useState<string | null>(null)
@@ -323,7 +321,6 @@ export default function App() {
         onOpenAI={() => setAiOpen(true)}
         onOpenExport={() => setExportOpen(true)}
         onOpenAbout={() => setAboutOpen(true)}
-        onOpenFeedback={() => setFeedbackOpen(true)}
         onOpenBackup={() => setBackupOpen(true)}
         onToast={showToast}
       />
@@ -367,7 +364,7 @@ export default function App() {
                 className="flex w-full flex-wrap items-center justify-between gap-2 text-[12px] text-muted"
                 style={{
                   maxWidth: isDesktop
-                    ? 'min(calc(100dvh - 156px), calc(100vw - 48px), 740px)'
+                    ? 'min(calc(100dvh - 180px), calc(100vw - 32px), 720px)'
                     : 'min(calc(100vw - 24px), calc(100dvh - 240px), 620px)',
                 }}
               >
@@ -482,6 +479,13 @@ export default function App() {
             </motion.section>
           )}
         </AnimatePresence>
+
+        <p
+          id="trust-strip"
+          className="mt-3 text-center text-[11.5px] font-medium tracking-[0.015em] text-muted/75"
+        >
+          Free forever · No login · Lives on your device
+        </p>
       </main>
 
       {/* Floating suggestions bar for Desktop */}
@@ -524,11 +528,9 @@ export default function App() {
       <AboutModal
         open={aboutOpen}
         onClose={() => setAboutOpen(false)}
-        onOpenFeedback={() => setFeedbackOpen(true)}
         onOpenBackup={() => setBackupOpen(true)}
+        onToast={showToast}
       />
-
-      <FeedbackModal open={feedbackOpen} onClose={() => setFeedbackOpen(false)} onToast={showToast} />
 
       <BackupModal open={backupOpen} onClose={() => setBackupOpen(false)} store={store} onToast={showToast} />
 

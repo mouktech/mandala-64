@@ -268,6 +268,9 @@ export function FillWithAIModal({ open, onClose, grid, onApply }: Props) {
             ))}
           </div>
         </div>
+        <p id="ai-privacy-note" className="mt-2 text-[11.5px] leading-snug text-muted">
+          Note: Pasting this prompt into ChatGPT, Claude, or Gemini sends your chart text to that service.
+        </p>
       </section>
 
       <section className="mt-6">

@@ -11,8 +11,8 @@ import {
   Grid3x3,
   HardDrive,
   Info,
-  MessageSquare,
   Minus,
+  MoreHorizontal,
   Pencil,
   Plus,
   Share,
@@ -39,7 +39,6 @@ interface Props {
   onOpenAI: () => void
   onOpenExport: () => void
   onOpenAbout: () => void
-  onOpenFeedback: () => void
   onOpenBackup: () => void
   onToast: (msg: string) => void
 }
@@ -184,7 +183,7 @@ function SizeBadge({ pillars, habits }: { pillars: number; habits: number }) {
 
 /* ───────────────────────── Grid switcher ───────────────────────── */
 
-function GridSwitcher({ store, onNewGrid, onOpenBackup, onToast }: Pick<Props, 'store' | 'onNewGrid' | 'onOpenBackup' | 'onToast'>) {
+function GridSwitcher({ store, onNewGrid, onToast }: Pick<Props, 'store' | 'onNewGrid' | 'onToast'>) {
   const [open, setOpen] = useState(false)
   const [renaming, setRenaming] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -217,7 +216,7 @@ function GridSwitcher({ store, onNewGrid, onOpenBackup, onToast }: Pick<Props, '
         aria-haspopup="menu"
         className="group flex h-10 min-w-0 max-w-full items-center gap-1.5 rounded-xl border border-transparent px-1.5 transition hover:border-line hover:bg-raised/60 sm:gap-2 sm:px-2.5"
       >
-        <span className="min-w-0 truncate text-[13.5px] font-bold tracking-[-0.015em] text-ink sm:text-[15px]">{active.title}</span>
+        <span className="min-w-0 truncate text-[14px] font-bold tracking-[-0.015em] text-ink sm:text-[15px]">{active.title}</span>
         <span className="hidden sm:inline-flex">
           <SizeBadge pillars={active.activePillarCount} habits={active.habitsPerPillar} />
         </span>
@@ -228,13 +227,13 @@ function GridSwitcher({ store, onNewGrid, onOpenBackup, onToast }: Pick<Props, '
         open={open}
         onClose={close}
         id="grid-switcher-popover"
-        title="Your Grids"
+        title="Your Charts"
         subtitle="Saved locally on this device"
         align="left"
         desktopClassName="w-[min(360px,calc(100vw-2rem))]"
       >
         <div className="hidden items-center justify-between px-3.5 pb-2 pt-3 sm:flex">
-          <span className="label-xs">Your grids · saved on this device</span>
+          <span className="label-xs">Your charts · saved on this device</span>
         </div>
         <ul className="max-h-[46vh] overflow-y-auto px-1.5 py-1.5 sm:pt-0" role="menu">
           {grids.map((g) => {
@@ -256,7 +255,7 @@ function GridSwitcher({ store, onNewGrid, onOpenBackup, onToast }: Pick<Props, '
                         }
                       }}
                       className="field py-1.5 text-[13px]"
-                      aria-label="Grid name"
+                      aria-label="Chart name"
                     />
                     <button type="button" className="btn btn-accent h-8 w-8 shrink-0 px-0" onClick={commitRename} aria-label="Save name">
                       <Check className="h-4 w-4" />
@@ -298,7 +297,7 @@ function GridSwitcher({ store, onNewGrid, onOpenBackup, onToast }: Pick<Props, '
                         className="btn btn-ghost h-8 w-8 px-0"
                         onClick={() => {
                           store.duplicateGrid(g.id)
-                          onToast('Grid duplicated')
+                          onToast('Chart duplicated')
                         }}
                       >
                         <Copy className="h-3.5 w-3.5" />
@@ -311,7 +310,7 @@ function GridSwitcher({ store, onNewGrid, onOpenBackup, onToast }: Pick<Props, '
                         onClick={() => {
                           if (window.confirm(`Delete “${g.title}”? This can’t be undone.`)) {
                             store.deleteGrid(g.id)
-                            onToast('Grid deleted')
+                            onToast('Chart deleted')
                           }
                         }}
                       >
@@ -334,18 +333,7 @@ function GridSwitcher({ store, onNewGrid, onOpenBackup, onToast }: Pick<Props, '
               onNewGrid()
             }}
           >
-            <Plus className="h-4 w-4 text-accent" /> New Grid & Examples
-          </button>
-          <button
-            type="button"
-            id="open-backup-btn"
-            className="btn btn-ghost w-full justify-start"
-            onClick={() => {
-              close()
-              onOpenBackup()
-            }}
-          >
-            <HardDrive className="h-4 w-4" /> Backup & Restore (.json)
+            <Plus className="h-4 w-4 text-accent" /> New Chart & Examples
           </button>
         </div>
       </ResponsivePopover>
@@ -376,7 +364,7 @@ function SizeMenu({ store, onToast }: Pick<Props, 'store' | 'onToast'>) {
         aria-label="Customize grid size"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="btn btn-outline h-9 gap-1 px-1.5 text-[12px] sm:gap-1.5 sm:px-2.5 sm:text-[13px]"
+        className="btn btn-outline h-9 gap-1 px-2 text-[12px] sm:gap-1.5 sm:px-2.5 sm:text-[13px]"
       >
         <SlidersHorizontal className="h-3.5 w-3.5 text-accent" />
         <span className="hidden sm:inline">Size</span>
@@ -502,11 +490,7 @@ function SizeMenu({ store, onToast }: Pick<Props, 'store' | 'onToast'>) {
               Shrinking hides slots safely — nothing you typed is ever deleted.
             </p>
 
-            <button
-              type="button"
-              onClick={close}
-              className="btn btn-accent mt-1 w-full sm:hidden"
-            >
+            <button type="button" onClick={close} className="btn btn-accent mt-1 w-full sm:hidden">
               Done
             </button>
           </div>
@@ -516,61 +500,126 @@ function SizeMenu({ store, onToast }: Pick<Props, 'store' | 'onToast'>) {
   )
 }
 
-/* ───────────────────────── Theme menu ───────────────────────── */
+/* ───────────────────────── Compact More (⋯) menu ───────────────────────── */
 
-function ThemeMenu({ store }: Pick<Props, 'store'>) {
+function MoreMenu({
+  store,
+  onNewGrid,
+  onOpenAI,
+  onOpenBackup,
+  onOpenAbout,
+}: Pick<Props, 'store' | 'onNewGrid' | 'onOpenAI' | 'onOpenBackup' | 'onOpenAbout'>) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const isSm = useMediaQuery('(min-width: 640px)')
 
   const close = () => setOpen(false)
   useDismiss(ref, open && isSm, close)
-  const current = THEME_OPTIONS.find((t) => t.id === store.active.theme)!
 
   return (
     <div ref={ref} className="relative shrink-0">
       <button
-        id="theme-menu"
+        id="more-menu-btn"
         type="button"
-        title={`Theme: ${current.label}`}
-        aria-label="Change theme"
+        title="More options (Fill with AI, Templates, Theme, About)"
+        aria-label="More options"
+        aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="btn btn-outline h-9 gap-1 px-1.5 sm:gap-1.5 sm:px-2"
+        className="btn btn-outline h-9 w-9 px-0"
       >
-        <span className="relative h-4 w-4 overflow-hidden rounded-full border border-block/40" style={{ background: current.swatch[0] }}>
-          <span className="absolute bottom-0 right-0 h-2 w-2 rounded-tl-full" style={{ background: current.swatch[2] }} />
-        </span>
-        <ChevronDown className="hidden h-3.5 w-3.5 text-muted sm:block" />
+        <MoreHorizontal className="h-4 w-4" />
       </button>
 
       <ResponsivePopover
         open={open}
         onClose={close}
-        id="theme-menu-popover"
-        title="Theme"
+        id="more-menu-popover"
+        title="Menu"
         align="right"
-        desktopClassName="w-52"
+        desktopClassName="w-64"
       >
         <div className="p-2 sm:p-1.5">
-          {THEME_OPTIONS.map((t) => (
+          <div className="space-y-0.5">
             <button
-              key={t.id}
-              id={`theme-${t.id}`}
               type="button"
+              id="fill-ai-btn"
               onClick={() => {
-                store.setTheme(t.id)
                 close()
+                onOpenAI()
               }}
-              className="flex w-full items-center gap-3 rounded-lg px-2.5 py-2.5 text-left text-[13.5px] font-semibold text-ink hover:bg-ink/[0.05] sm:py-2 sm:text-[13px]"
+              className="btn btn-ghost w-full justify-start text-ink"
             >
-              <span className="flex h-6 w-9 shrink-0 overflow-hidden rounded-md border border-line">
-                <span className="flex-[2]" style={{ background: t.swatch[0] }} />
-                <span className="flex-1" style={{ background: t.swatch[2] }} />
-              </span>
-              <span className="flex-1">{t.label}</span>
-              {t.id === current.id && <Check className="h-4 w-4 text-accent" />}
+              <Sparkles className="h-4 w-4 text-accent" />
+              Fill with AI
             </button>
-          ))}
+            <button
+              type="button"
+              id="more-templates-btn"
+              onClick={() => {
+                close()
+                onNewGrid()
+              }}
+              className="btn btn-ghost w-full justify-start text-ink"
+            >
+              <Plus className="h-4 w-4 text-muted" />
+              New Chart & Templates
+            </button>
+            <button
+              type="button"
+              id="more-backup-btn"
+              onClick={() => {
+                close()
+                onOpenBackup()
+              }}
+              className="btn btn-ghost w-full justify-start text-ink"
+            >
+              <HardDrive className="h-4 w-4 text-muted" />
+              Backup & Restore (.json)
+            </button>
+          </div>
+
+          <div className="my-2 border-t border-line pt-2.5 px-1.5">
+            <p className="label-xs mb-2">Theme</p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {THEME_OPTIONS.map((t) => {
+                const active = t.id === store.active.theme
+                return (
+                  <button
+                    key={t.id}
+                    id={`theme-${t.id}`}
+                    type="button"
+                    onClick={() => store.setTheme(t.id)}
+                    className={`rounded-lg border p-1.5 text-left transition ${
+                      active ? 'border-accent/60 bg-accent/10' : 'border-line bg-cell hover:border-block/60'
+                    }`}
+                  >
+                    <span className="flex h-5 overflow-hidden rounded border border-line">
+                      <span className="flex-[2]" style={{ background: t.swatch[0] }} />
+                      <span className="flex-1" style={{ background: t.swatch[2] }} />
+                    </span>
+                    <span className="mt-1 block truncate text-[10.5px] font-semibold text-ink">
+                      {t.label.replace('Minimal ', '')}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+
+          <div className="mt-2 border-t border-line pt-1.5">
+            <button
+              type="button"
+              id="about-btn"
+              onClick={() => {
+                close()
+                onOpenAbout()
+              }}
+              className="btn btn-ghost w-full justify-start text-ink"
+            >
+              <Info className="h-4 w-4 text-muted" />
+              About Mandala 64
+            </button>
+          </div>
         </div>
       </ResponsivePopover>
     </div>
@@ -589,16 +638,14 @@ export function TopBar(props: Props) {
     dimOthers,
     onDimOthers,
     focusCount,
-    onOpenAI,
     onOpenExport,
-    onOpenAbout,
-    onOpenFeedback,
+    onOpenBackup,
   } = props
   const isClassic = store.active.activePillarCount === 8 && store.active.habitsPerPillar === 8
 
   return (
     <header className="sticky top-0 z-30 w-full border-b border-line/70 bg-bg/80 backdrop-blur-xl">
-      <div className="mx-auto flex w-full max-w-[1680px] flex-wrap items-center gap-x-1.5 gap-y-2 px-3 py-2.5 sm:gap-x-2 sm:px-5 lg:flex-nowrap lg:gap-2.5">
+      <div className="mx-auto flex w-full max-w-[1680px] flex-wrap items-center gap-x-2 gap-y-2 px-3 py-2.5 sm:px-5 lg:flex-nowrap lg:gap-2.5">
         {/* Brand */}
         <div className="order-1 flex shrink-0 items-center gap-2 pr-0.5 sm:gap-2.5 sm:pr-1" title="Mandala 64 · Harada Method">
           <span className="grid h-8 w-8 grid-cols-3 gap-[2px] rounded-[9px] border border-line bg-raised p-[5px]" aria-hidden>
@@ -609,47 +656,41 @@ export function TopBar(props: Props) {
           <span className="hidden font-display text-[22px] leading-none tracking-[-0.01em] text-ink xl:inline">Mandala</span>
         </div>
 
-        {/* Grid switcher */}
+        {/* Chart Title / Switcher */}
         <div className="order-2 min-w-0 flex-1 lg:flex-initial">
-          <GridSwitcher store={store} onNewGrid={props.onNewGrid} onOpenBackup={props.onOpenBackup} onToast={props.onToast} />
+          <GridSwitcher store={store} onNewGrid={props.onNewGrid} onToast={props.onToast} />
         </div>
 
-        {/* Primary actions */}
-        <div className="order-3 flex shrink-0 items-center gap-1 sm:gap-1.5 lg:order-5">
+        {/* Primary Right Actions: Backup · Export · More (⋯) */}
+        <div className="order-3 flex shrink-0 items-center gap-1.5 lg:order-5">
           <button
             type="button"
-            id="about-btn"
-            onClick={onOpenAbout}
-            className="btn btn-ghost px-1.5 sm:px-2"
-            title="About Mandala 64"
-            aria-label="About"
+            id="backup-btn"
+            onClick={onOpenBackup}
+            className="btn btn-outline px-2 sm:px-2.5"
+            title="Backup & Restore (.json)"
+            aria-label="Backup"
           >
-            <Info className="h-4 w-4" />
-            <span className="hidden 2xl:inline">About</span>
+            <HardDrive className="h-4 w-4 text-muted" />
+            <span className="hidden sm:inline">Backup</span>
           </button>
-          <button
-            type="button"
-            id="feedback-btn"
-            onClick={onOpenFeedback}
-            className="btn btn-ghost px-1.5 sm:px-2"
-            title="Share Feedback"
-            aria-label="Feedback"
-          >
-            <MessageSquare className="h-4 w-4" />
-            <span className="hidden 2xl:inline">Feedback</span>
-          </button>
-          <button type="button" id="fill-ai-btn" onClick={onOpenAI} className="btn btn-outline px-2 sm:px-2.5" title="Fill with AI">
-            <Sparkles className="h-4 w-4 text-accent" />
-            <span className="hidden xl:inline">Fill with AI</span>
-          </button>
-          <button type="button" id="export-btn" onClick={onOpenExport} className="btn btn-accent px-2.5 sm:px-3">
+
+          <button type="button" id="export-btn" onClick={onOpenExport} className="btn btn-accent px-3">
             <Share className="h-4 w-4" />
-            <span className="hidden xs:inline">Export</span>
+            <span>Export</span>
           </button>
+
+          <MoreMenu
+            store={store}
+            onNewGrid={props.onNewGrid}
+            onOpenAI={props.onOpenAI}
+            onOpenBackup={props.onOpenBackup}
+            onOpenAbout={props.onOpenAbout}
+          />
         </div>
 
-        {/* View + Size + Focus + Theme controls (second row on mobile) */}
-        <div className="order-4 flex w-full min-w-0 items-center gap-1 sm:gap-1.5 lg:ml-auto lg:w-auto">
+        {/* View · Size · Focus · Dim controls (second row on mobile/tablet) */}
+        <div className="order-4 flex w-full min-w-0 items-center gap-1.5 lg:ml-auto lg:w-auto">
           <div className="relative flex h-9 shrink-0 rounded-xl border border-line bg-cell p-[3px]" role="tablist" aria-label="View">
             {(
               [
@@ -667,7 +708,7 @@ export function TopBar(props: Props) {
                   role="tab"
                   aria-selected={active}
                   onClick={() => onViewChange(v.id)}
-                  className={`relative flex items-center gap-1 rounded-[9px] px-2 text-[11.5px] font-bold transition-colors xs:text-[12px] sm:gap-1.5 sm:px-2.5 sm:text-[12.5px] ${active ? 'text-ink' : 'text-muted hover:text-ink'}`}
+                  className={`relative flex items-center gap-1 rounded-[9px] px-2 text-[12px] font-bold transition-colors sm:gap-1.5 sm:px-2.5 sm:text-[12.5px] ${active ? 'text-ink' : 'text-muted hover:text-ink'}`}
                 >
                   {active && (
                     <motion.span
@@ -676,7 +717,7 @@ export function TopBar(props: Props) {
                       transition={{ type: 'spring', stiffness: 520, damping: 38 }}
                     />
                   )}
-                  <Icon className="relative hidden h-3.5 w-3.5 xs:block" />
+                  <Icon className="relative h-3.5 w-3.5" />
                   <span className="relative whitespace-nowrap">{v.label}</span>
                 </button>
               )
@@ -693,7 +734,7 @@ export function TopBar(props: Props) {
             onClick={() => onHighlightMode(!highlightMode)}
             aria-pressed={highlightMode}
             title="Highlight Focus: tap tiles to star your most important habits"
-            className={`btn shrink-0 border gap-1 px-1.5 text-[12px] xs:px-2 sm:gap-1.5 sm:px-2.5 sm:text-[13px] ${highlightMode ? 'btn-on' : 'btn-outline'}`}
+            className={`btn shrink-0 border gap-1 px-2 text-[12px] sm:gap-1.5 sm:px-2.5 sm:text-[13px] ${highlightMode ? 'btn-on' : 'btn-outline'}`}
           >
             <Star className="h-3.5 w-3.5 sm:h-4 sm:w-4" fill={highlightMode ? 'currentColor' : 'none'} />
             <span className="tabular-nums" aria-live="polite">
@@ -708,15 +749,11 @@ export function TopBar(props: Props) {
             onClick={() => onDimOthers(!dimOthers)}
             aria-pressed={dimOthers}
             title="Dim Others: fade non-focus habits to 30%"
-            className={`btn shrink-0 border px-1.5 xs:px-2 sm:px-2.5 ${dimOthers ? 'btn-on' : 'btn-outline'}`}
+            className={`btn ml-auto shrink-0 border px-2 sm:px-2.5 lg:ml-0 ${dimOthers ? 'btn-on' : 'btn-outline'}`}
           >
             {dimOthers ? <EyeOff className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <Eye className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
             <span className="hidden sm:inline">Dim</span>
           </button>
-
-          <div className="ml-auto shrink-0 lg:ml-0">
-            <ThemeMenu store={store} />
-          </div>
         </div>
       </div>
 
