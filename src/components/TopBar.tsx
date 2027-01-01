@@ -19,7 +19,6 @@ import {
   Share,
   SlidersHorizontal,
   Sparkles,
-  Star,
   Trash2,
   Undo2,
   X,
@@ -36,18 +35,21 @@ interface Props {
   store: MandalaStore
   view: ViewMode
   onViewChange: (v: ViewMode) => void
-  highlightMode: boolean
-  onHighlightMode: (v: boolean) => void
   dimOthers: boolean
   onDimOthers: (v: boolean) => void
   focusCount: number
   switcherOpen: boolean
   onSwitcherOpenChange: (open: boolean) => void
-  onNewGrid: () => void
+  sizeOpen: boolean
+  onSizeOpenChange: (open: boolean) => void
+  moreOpen: boolean
+  onMoreOpenChange: (open: boolean) => void
   onNewGridFromSwitcher: () => void
-  onOpenAI: () => void
+  onOpenAIFromMore: () => void
+  onNewGridFromMore: () => void
+  onOpenBackupFromMore: () => void
+  onOpenAboutFromMore: () => void
   onOpenExport: () => void
-  onOpenAbout: () => void
   onOpenBackup: () => void
   onToast: (msg: string, opts?: ToastOptions) => void
 }
@@ -362,15 +364,24 @@ function GridSwitcher({
   )
 }
 
-/* ───────────────────────── Customize Size popover / mobile sheet ───────────────────────── */
+/* ───────────────────────── Customize Size popover / mobile sheet (history-backed) ───────────────────────── */
 
-function SizeMenu({ store, onToast }: Pick<Props, 'store' | 'onToast'>) {
-  const [open, setOpen] = useState(false)
+function SizeMenu({
+  store,
+  open,
+  onOpenChange,
+  onToast,
+}: {
+  store: MandalaStore
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onToast: (msg: string, opts?: ToastOptions) => void
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const isSm = useMediaQuery('(min-width: 640px)')
   const isDesktop = useIsDesktop()
 
-  const close = () => setOpen(false)
+  const close = () => onOpenChange(false)
   useDismiss(ref, open && isSm, close)
 
   const P = store.active.activePillarCount
@@ -393,12 +404,12 @@ function SizeMenu({ store, onToast }: Pick<Props, 'store' | 'onToast'>) {
         title="Customize grid size (pillars × habits)"
         aria-label="Customize grid size"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className="btn btn-outline h-9 gap-1 px-1.5 text-[11.5px] sm:gap-1.5 sm:px-2.5 sm:text-[13px]"
+        onClick={() => onOpenChange(!open)}
+        className="btn btn-outline h-9 gap-1.5 px-2 text-[12px] sm:px-2.5 sm:text-[13px]"
       >
         <SlidersHorizontal className="h-3.5 w-3.5 text-accent" />
         <span className="hidden sm:inline">Size</span>
-        <span className="tabular-nums text-[11px] text-muted sm:text-[12px]">
+        <span className="tabular-nums text-[11.5px] text-muted sm:text-[12px]">
           {P}×{H}
         </span>
       </button>
@@ -527,20 +538,35 @@ function SizeMenu({ store, onToast }: Pick<Props, 'store' | 'onToast'>) {
   )
 }
 
-/* ───────────────────────── Compact More (⋯) menu ───────────────────────── */
+/* ───────────────────────── Compact More (⋯) menu (history-backed) ───────────────────────── */
 
 function MoreMenu({
   store,
-  onNewGrid,
-  onOpenAI,
-  onOpenBackup,
-  onOpenAbout,
-}: Pick<Props, 'store' | 'onNewGrid' | 'onOpenAI' | 'onOpenBackup' | 'onOpenAbout'>) {
-  const [open, setOpen] = useState(false)
+  open,
+  onOpenChange,
+  dimOthers,
+  onDimOthers,
+  focusCount,
+  onNewGridFromMore,
+  onOpenAIFromMore,
+  onOpenBackupFromMore,
+  onOpenAboutFromMore,
+}: {
+  store: MandalaStore
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  dimOthers: boolean
+  onDimOthers: (v: boolean) => void
+  focusCount: number
+  onNewGridFromMore: () => void
+  onOpenAIFromMore: () => void
+  onOpenBackupFromMore: () => void
+  onOpenAboutFromMore: () => void
+}) {
   const ref = useRef<HTMLDivElement>(null)
   const isSm = useMediaQuery('(min-width: 640px)')
 
-  const close = () => setOpen(false)
+  const close = () => onOpenChange(false)
   useDismiss(ref, open && isSm, close)
 
   return (
@@ -548,10 +574,10 @@ function MoreMenu({
       <button
         id="more-menu-btn"
         type="button"
-        title="More options (Fill with AI, Templates, Theme, About)"
+        title="More options (Fill with AI, Templates, Dim, Theme, About)"
         aria-label="More options"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => onOpenChange(!open)}
         className="btn btn-outline h-9 w-9 px-0"
       >
         <MoreHorizontal className="h-4 w-4" />
@@ -570,10 +596,7 @@ function MoreMenu({
             <button
               type="button"
               id="fill-ai-btn"
-              onClick={() => {
-                close()
-                onOpenAI()
-              }}
+              onClick={onOpenAIFromMore}
               className="btn btn-ghost w-full justify-start text-ink"
             >
               <Sparkles className="h-4 w-4 text-accent" />
@@ -582,10 +605,7 @@ function MoreMenu({
             <button
               type="button"
               id="more-templates-btn"
-              onClick={() => {
-                close()
-                onNewGrid()
-              }}
+              onClick={onNewGridFromMore}
               className="btn btn-ghost w-full justify-start text-ink"
             >
               <Plus className="h-4 w-4 text-muted" />
@@ -594,14 +614,26 @@ function MoreMenu({
             <button
               type="button"
               id="more-backup-btn"
-              onClick={() => {
-                close()
-                onOpenBackup()
-              }}
+              onClick={onOpenBackupFromMore}
               className="btn btn-ghost w-full justify-start text-ink"
             >
               <HardDrive className="h-4 w-4 text-muted" />
               Backup & Restore (.json)
+            </button>
+            <button
+              type="button"
+              id="dim-toggle"
+              aria-pressed={dimOthers}
+              onClick={() => onDimOthers(!dimOthers)}
+              className={`btn w-full justify-between ${dimOthers ? 'btn-on border' : 'btn-ghost text-ink'}`}
+            >
+              <span className="flex items-center gap-2">
+                {dimOthers ? <EyeOff className="h-4 w-4 text-accent" /> : <Eye className="h-4 w-4 text-muted" />}
+                <span>Dim non-focus</span>
+              </span>
+              <span className="rounded-md bg-surface px-1.5 py-0.5 text-[10.5px] font-bold tabular-nums text-muted">
+                {dimOthers ? 'ON' : `${focusCount} ★`}
+              </span>
             </button>
           </div>
 
@@ -637,10 +669,7 @@ function MoreMenu({
             <button
               type="button"
               id="about-btn"
-              onClick={() => {
-                close()
-                onOpenAbout()
-              }}
+              onClick={onOpenAboutFromMore}
               className="btn btn-ghost w-full justify-start text-ink"
             >
               <Info className="h-4 w-4 text-muted" />
@@ -660,13 +689,15 @@ export function TopBar(props: Props) {
     store,
     view,
     onViewChange,
-    highlightMode,
-    onHighlightMode,
     dimOthers,
     onDimOthers,
     focusCount,
     switcherOpen,
     onSwitcherOpenChange,
+    sizeOpen,
+    onSizeOpenChange,
+    moreOpen,
+    onMoreOpenChange,
     onNewGridFromSwitcher,
     onOpenExport,
     onOpenBackup,
@@ -718,15 +749,20 @@ export function TopBar(props: Props) {
 
           <MoreMenu
             store={store}
-            onNewGrid={props.onNewGrid}
-            onOpenAI={props.onOpenAI}
-            onOpenBackup={props.onOpenBackup}
-            onOpenAbout={props.onOpenAbout}
+            open={moreOpen}
+            onOpenChange={onMoreOpenChange}
+            dimOthers={dimOthers}
+            onDimOthers={onDimOthers}
+            focusCount={focusCount}
+            onNewGridFromMore={props.onNewGridFromMore}
+            onOpenAIFromMore={props.onOpenAIFromMore}
+            onOpenBackupFromMore={props.onOpenBackupFromMore}
+            onOpenAboutFromMore={props.onOpenAboutFromMore}
           />
         </div>
 
-        {/* View · Size · Undo/Redo · Focus · Dim controls (second row on mobile/tablet) */}
-        <div className="order-4 flex w-full min-w-0 items-center gap-1 sm:gap-1.5 lg:ml-auto lg:w-auto">
+        {/* Calm secondary row: View · Size · Undo/Redo (second row on mobile/tablet) */}
+        <div className="order-4 flex w-full min-w-0 items-center gap-1.5 lg:ml-auto lg:w-auto">
           <div className="relative flex h-9 shrink-0 rounded-xl border border-line bg-cell p-[3px]" role="tablist" aria-label="View">
             {(
               [
@@ -744,7 +780,7 @@ export function TopBar(props: Props) {
                   role="tab"
                   aria-selected={active}
                   onClick={() => onViewChange(v.id)}
-                  className={`relative flex items-center gap-1 rounded-[9px] px-1.5 text-[11.5px] font-bold transition-colors sm:gap-1.5 sm:px-2.5 sm:text-[12.5px] ${active ? 'text-ink' : 'text-muted hover:text-ink'}`}
+                  className={`relative flex items-center gap-1.5 rounded-[9px] px-2 text-[12px] font-bold transition-colors sm:px-2.5 sm:text-[12.5px] ${active ? 'text-ink' : 'text-muted hover:text-ink'}`}
                 >
                   {active && (
                     <motion.span
@@ -753,18 +789,18 @@ export function TopBar(props: Props) {
                       transition={{ type: 'spring', stiffness: 520, damping: 38 }}
                     />
                   )}
-                  <Icon className="relative hidden h-3.5 w-3.5 xs:block" />
+                  <Icon className="relative h-3.5 w-3.5" />
                   <span className="relative whitespace-nowrap">{v.label}</span>
                 </button>
               )
             })}
           </div>
 
-          <SizeMenu store={store} onToast={props.onToast} />
+          <SizeMenu store={store} open={sizeOpen} onOpenChange={onSizeOpenChange} onToast={props.onToast} />
 
-          {/* Visible Undo / Redo pill (compact at 360px) */}
+          {/* Visible Undo / Redo pill */}
           <div
-            className="flex h-9 shrink-0 items-center overflow-hidden rounded-xl border border-line bg-raised/60"
+            className="ml-auto flex h-9 shrink-0 items-center overflow-hidden rounded-xl border border-line bg-raised/60 lg:ml-0"
             role="group"
             aria-label="History controls"
           >
@@ -775,7 +811,7 @@ export function TopBar(props: Props) {
               onClick={() => store.undo()}
               title="Undo (Ctrl/Cmd + Z)"
               aria-label="Undo"
-              className="grid h-full w-7 place-items-center text-ink transition hover:bg-ink/[0.06] disabled:pointer-events-none disabled:opacity-35 sm:w-8"
+              className="grid h-full w-8 place-items-center text-ink transition hover:bg-ink/[0.06] disabled:pointer-events-none disabled:opacity-35"
             >
               <Undo2 className="h-3.5 w-3.5" />
             </button>
@@ -787,61 +823,13 @@ export function TopBar(props: Props) {
               onClick={() => store.redo()}
               title="Redo (Ctrl/Cmd + Shift + Z)"
               aria-label="Redo"
-              className="grid h-full w-7 place-items-center text-ink transition hover:bg-ink/[0.06] disabled:pointer-events-none disabled:opacity-35 sm:w-8"
+              className="grid h-full w-8 place-items-center text-ink transition hover:bg-ink/[0.06] disabled:pointer-events-none disabled:opacity-35"
             >
               <Redo2 className="h-3.5 w-3.5" />
             </button>
           </div>
-
-          <span className="mx-0.5 hidden h-5 w-px bg-line xl:block" />
-
-          <button
-            type="button"
-            id="highlight-toggle"
-            onClick={() => onHighlightMode(!highlightMode)}
-            aria-pressed={highlightMode}
-            title="Highlight Focus: tap tiles to star your most important habits"
-            className={`btn shrink-0 gap-1 border px-1.5 text-[11.5px] sm:gap-1.5 sm:px-2.5 sm:text-[13px] ${highlightMode ? 'btn-on' : 'btn-outline'}`}
-          >
-            <Star className="h-3.5 w-3.5 sm:h-4 sm:w-4" fill={highlightMode ? 'currentColor' : 'none'} />
-            <span className="tabular-nums" aria-live="polite">
-              {focusCount}
-              <span className="hidden sm:inline"> Focus</span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            id="dim-toggle"
-            onClick={() => onDimOthers(!dimOthers)}
-            aria-pressed={dimOthers}
-            title="Dim Others: fade non-focus habits to 30%"
-            className={`btn ml-auto shrink-0 border px-1.5 sm:px-2.5 lg:ml-0 ${dimOthers ? 'btn-on' : 'btn-outline'}`}
-          >
-            {dimOthers ? <EyeOff className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> : <Eye className="h-3.5 w-3.5 sm:h-4 sm:w-4" />}
-            <span className="hidden sm:inline">Dim</span>
-          </button>
         </div>
       </div>
-
-      <AnimatePresence>
-        {highlightMode && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            className="overflow-hidden border-t border-accent/20 bg-accent/[0.06]"
-          >
-            <p className="mx-auto flex max-w-[1680px] items-center gap-2 px-4 py-1.5 text-[12px] font-semibold text-accent sm:px-6">
-              <Star className="h-3.5 w-3.5 shrink-0 fill-current" />
-              <span className="min-w-0 truncate">Highlight mode — tap any habit to star it.</span>
-              <button type="button" onClick={() => onHighlightMode(false)} className="ml-auto shrink-0 underline-offset-2 hover:underline">
-                Done
-              </button>
-            </p>
-          </motion.div>
-        )}
-      </AnimatePresence>
     </header>
   )
 }

@@ -23,7 +23,7 @@ const STEPS = [
   },
   {
     title: 'Highlight Focus Habits',
-    detail: 'Toggle Focus Mode to spotlight the 3–6 highest-leverage habits that matter most right now.',
+    detail: 'Star any habit directly on its tile to spotlight the 3–6 highest-leverage habits that matter most right now.',
   },
   {
     title: 'Export & live with it',
@@ -61,7 +61,13 @@ export function AboutModal({ open, onClose, onOpenBackup, onToast }: Props) {
       maxWidth="max-w-xl"
       footer={
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
-          <span className="text-[12px] text-muted">Built by mouktech</span>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px] text-muted">
+            <span>Built by mouktech</span>
+            <span aria-hidden className="text-muted/40">·</span>
+            <span id="about-version" className="font-mono text-[11px] text-muted/75">
+              v{__APP_VERSION__} ({__BUILD_INFO__})
+            </span>
+          </div>
           <button type="button" className="btn btn-accent h-8 px-3.5 text-[12.5px]" onClick={onClose}>
             Got it
           </button>

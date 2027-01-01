@@ -41,7 +41,7 @@ const THEME_META: Record<ThemeId, string> = {
   mono: '#FFFFFF',
 }
 
-type ModalId = 'template' | 'ai' | 'export' | 'about' | 'backup' | 'quick-edit' | 'switcher' | 'reorder' | null
+type ModalId = 'template' | 'ai' | 'export' | 'about' | 'backup' | 'quick-edit' | 'switcher' | 'size' | 'more' | 'reorder' | null
 
 interface NavState {
   __mandala: true
@@ -92,7 +92,6 @@ export default function App() {
   const [direction, setDirection] = useState({ x: 0, y: 0 })
   const [editingKey, setEditingKey] = useState<string | null>(null)
   const editingInitialRef = useRef<{ key: string; hadText: boolean; kind: CellRef['kind'] } | null>(null)
-  const [highlightMode, setHighlightMode] = useState(false)
   const [dimOthers, setDimOthers] = useState(false)
 
   const [toast, setToast] = useState<ToastState | null>(null)
@@ -231,13 +230,20 @@ export default function App() {
     ) => {
       setEditingKey(null)
       store.commitTypingSession()
-      pushNav({
+      const curModal = navRef.current.modal
+      const isHeaderMenu = (m: ModalId) => m === 'switcher' || m === 'size' || m === 'more'
+      const nextPatch = {
         modal,
         quickEditKey: opts?.quickEditKey ?? null,
         reorderTarget: opts?.reorderTarget ?? null,
-      })
+      }
+      if (isHeaderMenu(curModal) && isHeaderMenu(modal)) {
+        replaceNav(nextPatch)
+        return
+      }
+      pushNav(nextPatch)
     },
-    [pushNav, store],
+    [pushNav, replaceNav, store],
   )
 
   const closeModal = useCallback(() => {
@@ -437,14 +443,6 @@ export default function App() {
   /* ── tile interaction controller ── */
   const onActivate = useCallback(
     (cell: CellRef) => {
-      if (highlightMode) {
-        if (cell.focusable && cell.text.trim().length > 0) {
-          store.toggleCellFocus(cell)
-        } else if (cell.focusable) {
-          showToast('Type a habit first to star it')
-        }
-        return
-      }
       if (isMobile) {
         openModal('quick-edit', { quickEditKey: cell.key })
         return
@@ -452,7 +450,7 @@ export default function App() {
       editingInitialRef.current = { key: cell.key, hadText: cell.text.trim().length > 0, kind: cell.kind }
       setEditingKey(cell.key)
     },
-    [highlightMode, isMobile, store, openModal, showToast],
+    [isMobile, openModal],
   )
 
   const onChange = useCallback(
@@ -505,7 +503,7 @@ export default function App() {
   const controller: TileController = useMemo(
     () => ({
       editingKey,
-      highlightMode,
+      highlightMode: false,
       dimOthers,
       activeDrag,
       onActivate,
@@ -516,7 +514,7 @@ export default function App() {
       onStartDrag: startDrag,
       onOpenReorder,
     }),
-    [editingKey, highlightMode, dimOthers, activeDrag, onActivate, onChange, onDone, onNavigate, store.toggleCellFocus, startDrag, onOpenReorder],
+    [editingKey, dimOthers, activeDrag, onActivate, onChange, onDone, onNavigate, store.toggleCellFocus, startDrag, onOpenReorder],
   )
 
   /* ── contextual habit suggestions for the currently edited habit tile ── */
@@ -647,21 +645,21 @@ export default function App() {
         store={store}
         view={view}
         onViewChange={handleViewChange}
-        highlightMode={highlightMode}
-        onHighlightMode={(v) => {
-          setHighlightMode(v)
-          if (v) setEditingKey(null)
-        }}
         dimOthers={dimOthers}
         onDimOthers={setDimOthers}
         focusCount={totalFocus}
         switcherOpen={modal === 'switcher'}
         onSwitcherOpenChange={(open) => (open ? openModal('switcher') : closeModal())}
-        onNewGrid={() => openModal('template')}
+        sizeOpen={modal === 'size'}
+        onSizeOpenChange={(open) => (open ? openModal('size') : closeModal())}
+        moreOpen={modal === 'more'}
+        onMoreOpenChange={(open) => (open ? openModal('more') : closeModal())}
         onNewGridFromSwitcher={() => replaceNav({ modal: 'template', quickEditKey: null, reorderTarget: null })}
-        onOpenAI={() => openModal('ai')}
+        onOpenAIFromMore={() => replaceNav({ modal: 'ai', quickEditKey: null, reorderTarget: null })}
+        onNewGridFromMore={() => replaceNav({ modal: 'template', quickEditKey: null, reorderTarget: null })}
+        onOpenBackupFromMore={() => replaceNav({ modal: 'backup', quickEditKey: null, reorderTarget: null })}
+        onOpenAboutFromMore={() => replaceNav({ modal: 'about', quickEditKey: null, reorderTarget: null })}
         onOpenExport={() => openModal('export')}
-        onOpenAbout={() => openModal('about')}
         onOpenBackup={() => openModal('backup')}
         onToast={showToast}
       />

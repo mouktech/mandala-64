@@ -322,7 +322,7 @@ export function ExportStudioModal({ open, onClose, grid }: Props) {
                   >
                     <Star className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
                     <span>
-                      No habits are starred yet. Close Export and tap <strong className="text-ink">Focus</strong> mode to star your top habits first.
+                      No habits are starred yet. Close Export and click the <strong className="text-ink">star</strong> on your top habit tiles first.
                     </span>
                   </p>
                 )}

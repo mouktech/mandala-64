@@ -19,21 +19,131 @@ interface Props {
   className?: string
 }
 
-/** Quiet, minimal geometric spacer cell used inside partially-filled mini-blocks. */
-function QuietCell() {
-  return (
-    <div className="flex items-center justify-center bg-surface" aria-hidden>
-      <span className="h-1 w-1 rounded-full bg-block/25" />
-    </div>
-  )
-}
-
 /** Open transparent slot for unused outer corners in partial Mandala layouts (zero grey or dashed boxes). */
 function QuietOuterSlot() {
   return <div data-quiet-slot="true" aria-hidden className="pointer-events-none aspect-square" />
 }
 
-/** Center Hub inner block: compact 2×2 for 1–3 pillars; symmetrical 3×3 for 4–8 pillars. */
+/**
+ * Shared zero-blank-spacer inner block layout for both Center Hub (1–8 pillars) and Pillar mini-blocks (2–8 habits):
+ * - 1 item  → 1×2 stack (0 blanks)
+ * - 2 items → full-width Anchor + 2 side-by-side items (0 blanks)
+ * - 3 items → balanced 2×2 square (0 blanks)
+ * - 4 items → full-width Anchor + balanced 2×2 items (0 blanks)
+ * - 5 items → balanced 2×3 grid (0 blanks)
+ * - 6 items → full-width Anchor + balanced 3×2 items (0 blanks)
+ * - 7 items → 3×3 grid with 2-col Anchor + 7 items (0 blanks)
+ * - 8 items → classic 3×3 Harada block with Anchor dead-center at slot 4 (0 blanks)
+ */
+function InnerBlockGrid({
+  anchor,
+  items,
+  controller,
+  interactive,
+  tileSize,
+  isCenterHub = false,
+}: {
+  anchor: CellRef
+  items: CellRef[]
+  controller: TileController
+  interactive: boolean
+  tileSize: 'sm' | 'md'
+  isCenterHub?: boolean
+}) {
+  const n = items.length
+  const hubAttr = isCenterHub ? 'true' : undefined
+
+  if (n === 8) {
+    return (
+      <div data-center-hub={hubAttr} className="grid h-full w-full grid-cols-3 grid-rows-3 gap-px bg-line">
+        {Array.from({ length: 9 }, (_, slot) => {
+          if (slot === 4) {
+            return <HabitTile key={anchor.key} cell={anchor} size={tileSize} controller={controller} interactive={interactive} />
+          }
+          const idx = slotToPillarIndex(8, slot)
+          return <HabitTile key={items[idx].key} cell={items[idx]} size={tileSize} controller={controller} interactive={interactive} />
+        })}
+      </div>
+    )
+  }
+
+  if (n === 7) {
+    return (
+      <div data-center-hub={hubAttr} className="grid h-full w-full grid-cols-3 grid-rows-3 gap-px bg-line">
+        <HabitTile cell={anchor} size={tileSize} controller={controller} interactive={interactive} className="col-span-2" />
+        {items.map((c) => (
+          <HabitTile key={c.key} cell={c} size={tileSize} controller={controller} interactive={interactive} />
+        ))}
+      </div>
+    )
+  }
+
+  if (n === 6) {
+    return (
+      <div data-center-hub={hubAttr} className="grid h-full w-full grid-cols-3 grid-rows-[0.82fr_1fr_1fr] gap-px bg-line">
+        <HabitTile cell={anchor} size={tileSize} controller={controller} interactive={interactive} className="col-span-3" />
+        {items.map((c) => (
+          <HabitTile key={c.key} cell={c} size={tileSize} controller={controller} interactive={interactive} />
+        ))}
+      </div>
+    )
+  }
+
+  if (n === 5) {
+    return (
+      <div data-center-hub={hubAttr} className="grid h-full w-full grid-cols-2 grid-rows-3 gap-px bg-line">
+        <HabitTile cell={anchor} size="md" controller={controller} interactive={interactive} />
+        {items.map((c) => (
+          <HabitTile key={c.key} cell={c} size="md" controller={controller} interactive={interactive} />
+        ))}
+      </div>
+    )
+  }
+
+  if (n === 4) {
+    return (
+      <div data-center-hub={hubAttr} className="grid h-full w-full grid-cols-2 grid-rows-[0.78fr_1fr_1fr] gap-px bg-line">
+        <HabitTile cell={anchor} size="md" controller={controller} interactive={interactive} className="col-span-2" />
+        {items.map((c) => (
+          <HabitTile key={c.key} cell={c} size="md" controller={controller} interactive={interactive} />
+        ))}
+      </div>
+    )
+  }
+
+  if (n === 3) {
+    return (
+      <div data-center-hub={hubAttr} className="grid h-full w-full grid-cols-2 grid-rows-2 gap-px bg-line">
+        <HabitTile cell={anchor} size="md" controller={controller} interactive={interactive} />
+        {items.map((c) => (
+          <HabitTile key={c.key} cell={c} size="md" controller={controller} interactive={interactive} />
+        ))}
+      </div>
+    )
+  }
+
+  if (n === 2) {
+    return (
+      <div data-center-hub={hubAttr} className="grid h-full w-full grid-cols-2 grid-rows-[0.85fr_1fr] gap-px bg-line">
+        <HabitTile cell={anchor} size="md" controller={controller} interactive={interactive} className="col-span-2" />
+        {items.map((c) => (
+          <HabitTile key={c.key} cell={c} size="md" controller={controller} interactive={interactive} />
+        ))}
+      </div>
+    )
+  }
+
+  return (
+    <div data-center-hub={hubAttr} className="grid h-full w-full grid-cols-1 grid-rows-2 gap-px bg-line">
+      <HabitTile cell={anchor} size="md" controller={controller} interactive={interactive} />
+      {items.map((c) => (
+        <HabitTile key={c.key} cell={c} size="md" controller={controller} interactive={interactive} />
+      ))}
+    </div>
+  )
+}
+
+/** Center Hub inner block with zero blank dot spacers at every pillar count 1..8. */
 function CenterHubInner({
   grid,
   controller,
@@ -46,43 +156,19 @@ function CenterHubInner({
   compact: boolean
 }) {
   const { center, pillars } = getCenterHubCells(grid)
-  const P = grid.activePillarCount
-
-  if (compact) {
-    return (
-      <div className="grid h-full w-full grid-cols-2 grid-rows-2 gap-px bg-line">
-        <HabitTile cell={center} size="md" controller={controller} interactive={interactive} />
-        {pillars.map((cell) => (
-          <HabitTile key={cell.key} cell={cell} size="md" controller={controller} interactive={interactive} />
-        ))}
-        {Array.from({ length: Math.max(0, 3 - pillars.length) }, (_, i) => (
-          <QuietCell key={`hub-c-${i}`} />
-        ))}
-      </div>
-    )
-  }
-
   return (
-    <div className="grid h-full w-full grid-cols-3 grid-rows-3 gap-px bg-line">
-      {Array.from({ length: 9 }, (_, slot) => {
-        if (slot === 4) {
-          return <HabitTile key={center.key} cell={center} size="sm" controller={controller} interactive={interactive} />
-        }
-        const pIdx = slotToPillarIndex(P, slot)
-        if (pIdx === -1) return <QuietCell key={`hub-empty-${slot}`} />
-        const cell = pillars[pIdx]
-        return <HabitTile key={cell.key} cell={cell} size="sm" controller={controller} interactive={interactive} />
-      })}
-    </div>
+    <InnerBlockGrid
+      anchor={center}
+      items={pillars}
+      controller={controller}
+      interactive={interactive}
+      tileSize={compact ? 'md' : 'sm'}
+      isCenterHub
+    />
   )
 }
 
-/**
- * Pillar mini-block:
- * - 2–3 habits → balanced 2×2 square (Pillar anchor at top-left)
- * - 4–5 habits → balanced 2×3 mini-block (Pillar anchor at top-left)
- * - 6–8 habits → classic 3×3 Harada mini-block (Pillar anchor dead-center at slot 4)
- */
+/** Pillar mini-block with zero blank dot spacers at every habit count 2..8. */
 function PillarInner({
   header,
   habits,
@@ -96,44 +182,14 @@ function PillarInner({
   interactive: boolean
   largeCells?: boolean
 }) {
-  const H = habits.length
-  const tileSize = largeCells ? 'md' : 'sm'
-
-  if (H >= 6) {
-    return (
-      <div className="grid h-full w-full grid-cols-3 grid-rows-3 gap-px bg-line">
-        {Array.from({ length: 9 }, (_, slot) => {
-          if (slot === 4) {
-            return <HabitTile key={header.key} cell={header} size={tileSize} controller={controller} interactive={interactive} />
-          }
-          const hIdx = slotToPillarIndex(H, slot)
-          if (hIdx === -1) return <QuietCell key={`h-empty-${slot}`} />
-          return <HabitTile key={habits[hIdx].key} cell={habits[hIdx]} size={tileSize} controller={controller} interactive={interactive} />
-        })}
-      </div>
-    )
-  }
-
-  if (H >= 4) {
-    return (
-      <div className="grid h-full w-full grid-cols-2 grid-rows-3 gap-px bg-line">
-        <HabitTile cell={header} size="md" controller={controller} interactive={interactive} />
-        {habits.map((c) => (
-          <HabitTile key={c.key} cell={c} size="md" controller={controller} interactive={interactive} />
-        ))}
-        {H === 4 && <QuietCell />}
-      </div>
-    )
-  }
-
   return (
-    <div className="grid h-full w-full grid-cols-2 grid-rows-2 gap-px bg-line">
-      <HabitTile cell={header} size="md" controller={controller} interactive={interactive} />
-      {habits.map((c) => (
-        <HabitTile key={c.key} cell={c} size="md" controller={controller} interactive={interactive} />
-      ))}
-      {H === 2 && <QuietCell />}
-    </div>
+    <InnerBlockGrid
+      anchor={header}
+      items={habits}
+      controller={controller}
+      interactive={interactive}
+      tileSize={largeCells ? 'md' : 'sm'}
+    />
   )
 }
 

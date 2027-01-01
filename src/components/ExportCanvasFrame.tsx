@@ -579,7 +579,7 @@ function PhoneFocusOnlyFrame({ grid, opts, width, height }: { grid: MandalaGrid;
             No focus habits starred yet
           </div>
           <div style={{ fontSize: 30, lineHeight: 1.45, color: 'rgb(var(--muted))' }}>
-            Toggle Focus Mode and star your top habits to feature them here in large, glanceable lock-screen typography.
+            Star your top habits directly on their tiles to feature them here in large, glanceable lock-screen typography.
           </div>
         </div>
       ) : (
