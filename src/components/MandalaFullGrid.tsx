@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { Maximize2, Plus } from 'lucide-react'
+import { Maximize2 } from 'lucide-react'
 import type { CellRef, MandalaGrid } from '../types/grid'
 import {
   getCenterHubCells,
@@ -16,17 +16,21 @@ interface Props {
   interaction: 'edit' | 'navigate'
   activeBlock?: number
   onZoomBlock: (block: number) => void
-  onAddPillar?: () => void
   className?: string
 }
 
 /** Quiet, minimal geometric spacer cell used inside partially-filled mini-blocks. */
 function QuietCell() {
   return (
-    <div className="flex items-center justify-center bg-surface/55" aria-hidden>
+    <div className="flex items-center justify-center bg-surface" aria-hidden>
       <span className="h-1 w-1 rounded-full bg-block/25" />
     </div>
   )
+}
+
+/** Open transparent slot for unused outer corners in partial Mandala layouts (zero grey or dashed boxes). */
+function QuietOuterSlot() {
+  return <div data-quiet-slot="true" aria-hidden className="pointer-events-none aspect-square" />
 }
 
 /** Center Hub inner block: compact 2×2 for 1–3 pillars; symmetrical 3×3 for 4–8 pillars. */
@@ -139,12 +143,12 @@ export function MandalaFullGrid({
   interaction,
   activeBlock,
   onZoomBlock,
-  onAddPillar,
   className = '',
 }: Props) {
   const P = grid.activePillarCount
   const H = grid.habitsPerPillar
   const isEdit = interaction === 'edit'
+  const isPartial = P !== 3 && P !== 8
 
   const sizeStyle = isEdit
     ? {
@@ -156,6 +160,10 @@ export function MandalaFullGrid({
         height: 'min(calc(100vw - 24px), calc(100dvh - 240px), 620px)',
       }
 
+  const blockFrameClass = isPartial
+    ? 'overflow-hidden rounded-[9px] border border-block/80 shadow-[0_18px_40px_-24px_rgb(0_0_0/0.45)]'
+    : ''
+
   const wrapBlock = (blockId: number, label: string, content: React.ReactNode) => {
     if (!isEdit) {
       const isActive = activeBlock === blockId
@@ -166,7 +174,7 @@ export function MandalaFullGrid({
           whileTap={{ scale: 0.975 }}
           onClick={() => onZoomBlock(blockId)}
           aria-label={`Zoom into ${label}`}
-          className="relative block aspect-square min-h-0 min-w-0 overflow-hidden text-left"
+          className={`relative block aspect-square min-h-0 min-w-0 overflow-hidden text-left ${blockFrameClass}`}
         >
           {content}
           {isActive && (
@@ -176,7 +184,7 @@ export function MandalaFullGrid({
       )
     }
     return (
-      <div key={`block-${blockId}`} className="group/block relative aspect-square min-h-0 min-w-0">
+      <div key={`block-${blockId}`} className={`group/block relative aspect-square min-h-0 min-w-0 ${blockFrameClass}`}>
         {content}
         {/* Positioned bottom-right so it NEVER collides with top-right Star buttons */}
         <button
@@ -196,12 +204,16 @@ export function MandalaFullGrid({
     )
   }
 
-  /* ── Balanced 2×2 outer grid for 1–3 pillars (eliminates 5 oversized empty grey boxes!) ── */
+  /* ── Balanced 2×2 outer grid for 1–3 pillars ── */
   if (P <= 3) {
     return (
       <div
         data-mandala-grid="2x2"
-        className={`cq grid aspect-square grid-cols-2 grid-rows-2 gap-[2.5px] overflow-hidden rounded-[12px] border border-block/80 bg-block shadow-[0_40px_80px_-40px_rgb(0_0_0/0.6)] sm:gap-[3px] ${className}`}
+        className={`cq grid aspect-square grid-cols-2 grid-rows-2 ${
+          isPartial
+            ? 'gap-2 sm:gap-2.5'
+            : 'gap-[2.5px] overflow-hidden rounded-[12px] border border-block/80 bg-block shadow-[0_40px_80px_-40px_rgb(0_0_0/0.6)] sm:gap-[3px]'
+        } ${className}`}
         style={sizeStyle}
         role="grid"
         aria-label={`Mandala chart, ${P} pillar${P === 1 ? '' : 's'} by ${H} habits`}
@@ -219,28 +231,9 @@ export function MandalaFullGrid({
           )
         })}
 
-        {/* For 1–2 pillars, fill remaining 2×2 spot(s) with a single subtle Add Pillar card / quiet spacer */}
-        {Array.from({ length: 3 - P }, (_, idx) =>
-          idx === 0 && onAddPillar ? (
-            <button
-              key="add-pillar-2x2"
-              type="button"
-              onClick={onAddPillar}
-              title={`Add Pillar ${P + 1}`}
-              aria-label={`Add Pillar ${P + 1}`}
-              className="group/add flex aspect-square flex-col items-center justify-center gap-1.5 bg-surface/65 p-3 text-muted/65 transition hover:bg-accent/[0.06] hover:text-accent"
-            >
-              <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-line/80 transition group-hover/add:border-accent/55">
-                <Plus className="h-5 w-5" strokeWidth={1.75} />
-                <span className="text-[12px] font-semibold">Add Pillar {P + 1}</span>
-              </span>
-            </button>
-          ) : (
-            <div key={`quiet-2x2-${idx}`} className="flex aspect-square items-center justify-center bg-surface/45">
-              <span className="h-1.5 w-1.5 rounded-full bg-block/25" />
-            </div>
-          ),
-        )}
+        {Array.from({ length: Math.max(0, 3 - P) }, (_, idx) => (
+          <QuietOuterSlot key={`quiet-2x2-${idx}`} />
+        ))}
       </div>
     )
   }
@@ -249,7 +242,11 @@ export function MandalaFullGrid({
   return (
     <div
       data-mandala-grid="3x3"
-      className={`cq grid aspect-square grid-cols-3 grid-rows-3 gap-[2px] overflow-hidden rounded-[10px] border border-block/80 bg-block shadow-[0_40px_80px_-40px_rgb(0_0_0/0.6)] sm:gap-[3px] ${className}`}
+      className={`cq grid aspect-square grid-cols-3 grid-rows-3 ${
+        isPartial
+          ? 'gap-1.5 sm:gap-2'
+          : 'gap-[2px] overflow-hidden rounded-[10px] border border-block/80 bg-block shadow-[0_40px_80px_-40px_rgb(0_0_0/0.6)] sm:gap-[3px]'
+      } ${className}`}
       style={sizeStyle}
       role="grid"
       aria-label={`Mandala chart, ${P} pillars by ${H} habits`}
@@ -261,26 +258,7 @@ export function MandalaFullGrid({
 
         const pIdx = slotToPillarIndex(P, slot)
         if (pIdx === -1) {
-          // Subtle, low-contrast unused slot (expands cleanly on hover without overwhelming active pillars)
-          return onAddPillar ? (
-            <button
-              key={`add-slot-${slot}`}
-              type="button"
-              onClick={onAddPillar}
-              title={`Add Pillar ${P + 1}`}
-              aria-label={`Add Pillar ${P + 1}`}
-              className="group/add flex aspect-square flex-col items-center justify-center bg-surface/45 p-2 text-muted/40 transition hover:bg-accent/[0.06] hover:text-accent"
-            >
-              <span className="flex h-full w-full flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-line/50 transition group-hover/add:border-accent/55">
-                <Plus className="h-4 w-4 opacity-70 transition group-hover/add:opacity-100" strokeWidth={1.75} />
-                <span className="hidden text-[10px] font-semibold tracking-tight opacity-0 transition group-hover/add:opacity-100 sm:inline">
-                  Add Pillar
-                </span>
-              </span>
-            </button>
-          ) : (
-            <div key={`spacer-${slot}`} className="aspect-square bg-surface/45" />
-          )
+          return <QuietOuterSlot key={`spacer-${slot}`} />
         }
 
         const blockId = IDX_TO_POS[pIdx]

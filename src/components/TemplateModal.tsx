@@ -2,12 +2,14 @@ import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { Check, LayoutGrid, Minus, Plus, SlidersHorizontal, Sparkles } from 'lucide-react'
 import { detectPresetId, SIZE_PRESETS, type SizePresetId } from '../types/grid'
-import { BLANK_TEMPLATE, EXAMPLE_TEMPLATES, TEMPLATES } from '../data/templates'
+import { BLANK_TEMPLATE, EXAMPLE_TEMPLATES, getTemplateNativeSize, TEMPLATES } from '../data/templates'
 import { ModalShell } from './ModalShell'
 
 interface Props {
   open: boolean
   onClose: () => void
+  currentPillars?: number
+  currentHabits?: number
   onCreate: (templateId: string, pillars: number, habits: number, title?: string) => void
 }
 
@@ -33,10 +35,10 @@ function SizeGlyph({ pillars, active }: { pillars: number; active: boolean }) {
   )
 }
 
-export function TemplateModal({ open, onClose, onCreate }: Props) {
+export function TemplateModal({ open, onClose, currentPillars = 3, currentHabits = 3, onCreate }: Props) {
   const [prevOpen, setPrevOpen] = useState(open)
-  const [pillars, setPillars] = useState(3)
-  const [habits, setHabits] = useState(3)
+  const [pillars, setPillars] = useState(currentPillars)
+  const [habits, setHabits] = useState(currentHabits)
   const [showCustom, setShowCustom] = useState(false)
   const [templateId, setTemplateId] = useState(BLANK_TEMPLATE.id)
   const [title, setTitle] = useState('')
@@ -46,34 +48,41 @@ export function TemplateModal({ open, onClose, onCreate }: Props) {
     if (open) {
       setTitle('')
       setTemplateId(BLANK_TEMPLATE.id)
-      setPillars(3)
-      setHabits(3)
+      setPillars(currentPillars)
+      setHabits(currentHabits)
       setShowCustom(false)
     }
   }
 
-  const activePreset: SizePresetId = showCustom ? 'custom' : detectPresetId(pillars, habits)
   const tpl = TEMPLATES.find((t) => t.id === templateId) ?? BLANK_TEMPLATE
-  const totalHabits = pillars * habits
+  const nativeSize = getTemplateNativeSize(tpl)
+  const effectivePillars = tpl.isExample ? Math.max(pillars, nativeSize.pillars) : pillars
+  const effectiveHabits = tpl.isExample ? Math.max(habits, nativeSize.habits) : habits
+  const activePreset: SizePresetId = showCustom ? 'custom' : detectPresetId(effectivePillars, effectiveHabits)
+  const totalHabits = effectivePillars * effectiveHabits
 
   const pickPreset = (p: number, h: number) => {
     setPillars(p)
     setHabits(h)
     setShowCustom(false)
+    if (tpl.isExample && (p < nativeSize.pillars || h < nativeSize.habits)) {
+      setTemplateId(BLANK_TEMPLATE.id)
+    }
   }
 
   const pickTemplate = (id: string) => {
     setTemplateId(id)
     const chosen = TEMPLATES.find((t) => t.id === id)
-    if (chosen?.defaultPillars && chosen?.defaultHabits) {
-      setPillars(chosen.defaultPillars)
-      setHabits(chosen.defaultHabits)
+    if (chosen?.isExample) {
+      const native = getTemplateNativeSize(chosen)
+      setPillars(native.pillars)
+      setHabits(native.habits)
       setShowCustom(false)
     }
   }
 
   const create = () => {
-    onCreate(templateId, pillars, habits, title)
+    onCreate(templateId, effectivePillars, effectiveHabits, title)
     onClose()
   }
 
@@ -89,14 +98,16 @@ export function TemplateModal({ open, onClose, onCreate }: Props) {
       footer={
         <>
           <span className="mr-auto text-[12px] font-semibold tabular-nums text-muted">
-            {pillars} pillars × {habits} habits = {totalHabits} habits
+            {effectivePillars} pillars × {effectiveHabits} habits = {totalHabits} habits
           </span>
           <button type="button" className="btn btn-ghost" onClick={onClose}>
             Cancel
           </button>
           <button type="button" id="create-grid-btn" className="btn btn-accent px-4" onClick={create}>
             <LayoutGrid className="h-4 w-4" />
-            Create {pillars}×{habits} Grid
+            {tpl.isExample
+              ? `Load Example (${effectivePillars}×${effectiveHabits})`
+              : `Create ${effectivePillars}×${effectiveHabits} Grid`}
           </button>
         </>
       }
@@ -244,13 +255,17 @@ export function TemplateModal({ open, onClose, onCreate }: Props) {
       </motion.button>
 
       {/* ── 3. Load Example (Optional) ── */}
-      <div className="mb-2.5 mt-5 flex items-center gap-1.5">
-        <Sparkles className="h-3.5 w-3.5 text-accent" />
-        <p className="label-xs">Load Example (Optional)</p>
+      <div className="mb-2.5 mt-5 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5">
+          <Sparkles className="h-3.5 w-3.5 text-accent" />
+          <p className="label-xs">Load Example (Optional)</p>
+        </div>
+        <span className="text-[11px] text-muted">Auto-sizes to full example</span>
       </div>
       <div className="grid gap-2.5 sm:grid-cols-2">
         {EXAMPLE_TEMPLATES.map((t) => {
           const active = t.id === templateId
+          const native = getTemplateNativeSize(t)
           return (
             <motion.button
               key={t.id}
@@ -259,9 +274,7 @@ export function TemplateModal({ open, onClose, onCreate }: Props) {
               whileTap={{ scale: 0.985 }}
               onClick={() => pickTemplate(t.id)}
               onDoubleClick={() => {
-                const p = t.defaultPillars ?? pillars
-                const h = t.defaultHabits ?? habits
-                onCreate(t.id, p, h, title)
+                onCreate(t.id, native.pillars, native.habits, title)
                 onClose()
               }}
               className={`group relative flex flex-col rounded-xl border p-3.5 text-left transition-all ${
@@ -269,7 +282,12 @@ export function TemplateModal({ open, onClose, onCreate }: Props) {
               }`}
             >
               <span className="flex items-center justify-between gap-2">
-                <span className="text-[14px] font-bold tracking-[-0.01em] text-ink">{t.name}</span>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate text-[14px] font-bold tracking-[-0.01em] text-ink">{t.name}</span>
+                  <span className="shrink-0 rounded bg-surface px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-muted">
+                    {native.pillars}×{native.habits}
+                  </span>
+                </span>
                 <span
                   className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border transition ${
                     active ? 'border-accent bg-accent text-on-accent' : 'border-line'
@@ -280,7 +298,7 @@ export function TemplateModal({ open, onClose, onCreate }: Props) {
               </span>
               <span className="mt-1 text-[12px] leading-snug text-muted">{t.tagline}</span>
               <span className="mt-2.5 flex flex-wrap gap-1">
-                {t.pillars.slice(0, pillars).map((p) => (
+                {t.pillars.slice(0, native.pillars).map((p) => (
                   <span key={p.title} className="rounded-md border border-line bg-surface px-1.5 py-0.5 text-[10.5px] font-semibold text-muted">
                     {p.title}
                   </span>

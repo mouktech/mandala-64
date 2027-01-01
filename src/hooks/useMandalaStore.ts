@@ -112,7 +112,8 @@ export function normalizeGrid(raw: unknown): MandalaGrid | null {
       habits: Array.from({ length: 8 }, (_, j) => {
         const h = (rawHabits[j] ?? {}) as Partial<Habit> | string
         if (typeof h === 'string') return makeHabit(h)
-        return { id: str(h.id) || uid(), text: str(h.text), isFocus: !!h.isFocus }
+        const text = str(h.text)
+        return { id: str(h.id) || uid(), text, isFocus: Boolean(h.isFocus && text.trim().length > 0) }
       }),
     }
   })
@@ -134,8 +135,8 @@ export function normalizeGrid(raw: unknown): MandalaGrid | null {
     centerGoal: str(r.centerGoal),
     pillars,
     theme,
-    createdAt: typeof r.createdAt === 'number' ? r.createdAt : Date.now(),
-    updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : Date.now(),
+    createdAt: typeof r.createdAt === 'number' && Number.isFinite(r.createdAt) ? r.createdAt : Date.now(),
+    updatedAt: typeof r.updatedAt === 'number' && Number.isFinite(r.updatedAt) ? r.updatedAt : Date.now(),
   }
 }
 
@@ -203,7 +204,7 @@ export function getPillarBlockCells(grid: MandalaGrid, pillarIndex: number): { h
       habitIndex: h,
       text: habit.text,
       placeholder: `Habit ${h + 1}`,
-      isFocus: habit.isFocus,
+      isFocus: Boolean(habit.isFocus && habit.text.trim().length > 0),
       focusable: true,
     }
   })
@@ -270,7 +271,7 @@ export function getBlockCells(grid: MandalaGrid, block: number): CellRef[] {
       habitIndex: h,
       text: habit.text,
       placeholder: `Habit ${h + 1}`,
-      isFocus: habit.isFocus,
+      isFocus: Boolean(habit.isFocus && habit.text.trim().length > 0),
       focusable: true,
     }
   })
@@ -304,35 +305,48 @@ export function orderedKeys(grid: MandalaGrid, view: 'focus' | 'full', block: nu
   return activeBlockIds(grid).flatMap(keysForBlock)
 }
 
-/** Filled status for active cells inside a block — drives MiniMap progress dots. */
+/** Active habit filled status for a single pillar (never counts pillar title as a habit). */
+export function pillarFilledCount(grid: MandalaGrid, pillarIndex: number): { filled: number; total: number } {
+  const pillar = grid.pillars[pillarIndex]
+  const total = grid.habitsPerPillar
+  if (!pillar || pillarIndex < 0 || pillarIndex >= grid.activePillarCount) return { filled: 0, total }
+  let filled = 0
+  for (let h = 0; h < total; h++) {
+    if (pillar.habits[h].text.trim().length > 0) filled++
+  }
+  return { filled, total }
+}
+
+/** Filled status for MiniMap progress dots — pillar blocks strictly track habits only (never titles). */
 export function blockFilled(grid: MandalaGrid, block: number): boolean[] {
   if (block === 4) {
-    const { center, pillars } = getCenterHubCells(grid)
-    return [center.text.trim().length > 0, ...pillars.map((c) => c.text.trim().length > 0)]
+    // Center hub dots: each active pillar's dot lights up once it has at least one filled habit.
+    return Array.from({ length: grid.activePillarCount }, (_, p) => pillarFilledCount(grid, p).filled > 0)
   }
   const p = POS_TO_IDX[block]
   if (p < 0 || p >= grid.activePillarCount) return []
-  const { header, habits } = getPillarBlockCells(grid, p)
-  return [header.text.trim().length > 0, ...habits.map((c) => c.text.trim().length > 0)]
+  const { habits } = getPillarBlockCells(grid, p)
+  return habits.map((c) => c.text.trim().length > 0)
 }
 
-/** Focus habits count across active pillars & active habits only. */
+/** Focus habits count across active pillars & active non-empty habits only. */
 export function focusCount(grid: MandalaGrid): number {
   let count = 0
   for (let p = 0; p < grid.activePillarCount; p++) {
     for (let h = 0; h < grid.habitsPerPillar; h++) {
-      if (grid.pillars[p].habits[h].isFocus) count++
+      const hb = grid.pillars[p].habits[h]
+      if (hb.isFocus && hb.text.trim().length > 0) count++
     }
   }
   return count
 }
 
-/** Active habits filled vs active total (activePillarCount × habitsPerPillar). */
+/** Active non-empty habits filled vs active habit slots (never includes core goal or pillar titles). */
 export function filledCount(grid: MandalaGrid): { filled: number; total: number } {
   let filled = 0
   for (let p = 0; p < grid.activePillarCount; p++) {
     for (let h = 0; h < grid.habitsPerPillar; h++) {
-      if (grid.pillars[p].habits[h].text.trim()) filled++
+      if (grid.pillars[p].habits[h].text.trim().length > 0) filled++
     }
   }
   return { filled, total: grid.activePillarCount * grid.habitsPerPillar }
@@ -421,7 +435,12 @@ export function useMandalaStore() {
   const setHabitText = useCallback(
     (p: number, h: number, text: string) =>
       patchActive((g) =>
-        updatePillar(g, p, (pl) => ({ ...pl, habits: pl.habits.map((hb, j) => (j === h ? { ...hb, text } : hb)) })),
+        updatePillar(g, p, (pl) => ({
+          ...pl,
+          habits: pl.habits.map((hb, j) =>
+            j === h ? { ...hb, text, isFocus: text.trim().length > 0 ? hb.isFocus : false } : hb,
+          ),
+        })),
       ),
     [patchActive],
   )
@@ -441,7 +460,11 @@ export function useMandalaStore() {
       patchActive((g) =>
         updatePillar(g, ref.pillarIndex, (pl) => ({
           ...pl,
-          habits: pl.habits.map((hb, j) => (j === ref.habitIndex ? { ...hb, isFocus: !hb.isFocus } : hb)),
+          habits: pl.habits.map((hb, j) => {
+            if (j !== ref.habitIndex) return hb
+            if (!hb.text.trim()) return { ...hb, isFocus: false }
+            return { ...hb, isFocus: !hb.isFocus }
+          }),
         })),
       )
     },
@@ -602,26 +625,71 @@ export interface ParsedBackup {
   exportedAt?: string
 }
 
+function isValidRawPillar(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false
+  const p = raw as Record<string, unknown>
+  if ('title' in p && p.title !== undefined && typeof p.title !== 'string') return false
+  if ('habits' in p && p.habits !== undefined && !Array.isArray(p.habits)) return false
+  if (Array.isArray(p.habits)) {
+    const validHabits = p.habits.every(
+      (h) =>
+        typeof h === 'string' ||
+        (h !== null &&
+          typeof h === 'object' &&
+          !Array.isArray(h) &&
+          (!('text' in (h as Record<string, unknown>)) || typeof (h as Record<string, unknown>).text === 'string')),
+    )
+    if (!validHabits) return false
+  }
+  return 'title' in p || Array.isArray(p.habits)
+}
+
 function isValidRawGrid(raw: unknown): boolean {
-  if (!raw || typeof raw !== 'object') return false
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false
   const r = raw as Record<string, unknown>
   if (!Array.isArray(r.pillars) || r.pillars.length === 0) return false
-  const hasValidPillar = r.pillars.some(
-    (p) =>
-      p &&
-      typeof p === 'object' &&
-      ('title' in (p as Record<string, unknown>) || Array.isArray((p as Record<string, unknown>).habits)),
-  )
-  return hasValidPillar && (typeof r.title === 'string' || typeof r.centerGoal === 'string')
+  if (!r.pillars.every(isValidRawPillar)) return false
+  return typeof r.title === 'string' || typeof r.centerGoal === 'string'
+}
+
+/** Regenerates any colliding grid, pillar, or habit IDs inside an imported backup while keeping the first occurrence intact. */
+function deduplicateBackupIds(grids: MandalaGrid[]): MandalaGrid[] {
+  const seenGrids = new Set<string>()
+  const seenPillars = new Set<string>()
+  const seenHabits = new Set<string>()
+
+  const unique = (id: string, seen: Set<string>) => {
+    let next = id && !seen.has(id) ? id : uid()
+    while (seen.has(next)) next = uid()
+    seen.add(next)
+    return next
+  }
+
+  return grids.map((g) => ({
+    ...g,
+    id: unique(g.id, seenGrids),
+    pillars: g.pillars.map((p) => ({
+      ...p,
+      id: unique(p.id, seenPillars),
+      habits: p.habits.map((h) => ({
+        ...h,
+        id: unique(h.id, seenHabits),
+      })),
+    })),
+  }))
 }
 
 /** Validates a JSON backup string strictly before any overwrite occurs. */
 export function parseBackupFile(text: string): { ok: true; data: ParsedBackup } | { ok: false; error: string } {
+  if (!text || !text.trim()) {
+    return { ok: false, error: 'This file is empty. Please choose a valid Mandala 64 .json backup.' }
+  }
+
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
   } catch {
-    return { ok: false, error: 'Invalid JSON file. Please choose an unmodified Mandala 64 .json backup.' }
+    return { ok: false, error: 'Invalid or truncated JSON file. Please choose an unmodified Mandala 64 .json backup.' }
   }
 
   if (!parsed || typeof parsed !== 'object') {
@@ -629,6 +697,18 @@ export function parseBackupFile(text: string): { ok: true; data: ParsedBackup } 
   }
 
   const obj = parsed as Record<string, unknown>
+  if (!Array.isArray(parsed)) {
+    if (obj.app !== undefined && obj.app !== 'mandala-64') {
+      return { ok: false, error: 'This JSON file belongs to a different app and is not a Mandala 64 backup.' }
+    }
+    if (
+      obj.version !== undefined &&
+      (typeof obj.version !== 'number' || !Number.isFinite(obj.version) || obj.version < 1)
+    ) {
+      return { ok: false, error: 'Unsupported backup version. Please export a fresh Mandala 64 backup.' }
+    }
+  }
+
   let rawList: unknown[]
   let preferredActiveId: string | undefined
   let exportedAt: string | undefined
@@ -649,7 +729,7 @@ export function parseBackupFile(text: string): { ok: true; data: ParsedBackup } 
     return { ok: false, error: 'Backup appears corrupted or incomplete (missing valid pillars/habits).' }
   }
 
-  const normalized = rawList.map(normalizeGrid).filter(Boolean) as MandalaGrid[]
+  const normalized = deduplicateBackupIds(rawList.map(normalizeGrid).filter(Boolean) as MandalaGrid[])
   if (!normalized.length) {
     return { ok: false, error: 'No valid charts were found in this backup file.' }
   }

@@ -57,7 +57,7 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
   ].join(' ')
 
   const showPlaceholder = empty && !editing
-  const showInteractiveStar = interactive && cell.focusable
+  const showInteractiveStar = interactive && cell.focusable && !empty
 
   return (
     <div
@@ -137,6 +137,7 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
       {/* Subtle character counter when approaching max length */}
       {editing && charCount >= COUNTER_THRESHOLD && (
         <span
+          data-char-counter={cell.key}
           aria-live="polite"
           className={`pointer-events-none absolute bottom-0.5 left-1 rounded px-1 text-[9.5px] font-bold tabular-nums leading-tight ${
             charCount >= MAX_TILE_CHARS - 5
@@ -151,7 +152,7 @@ function HabitTileBase({ cell, size, controller, interactive = true, className =
       )}
 
       {/* Non-interactive visual star marker (e.g. tablet Bird's-Eye) */}
-      {!interactive && cell.isFocus && (
+      {!interactive && cell.isFocus && !empty && (
         <span
           className={`pointer-events-none absolute text-accent ${
             size === 'sm' ? 'right-[0.35em] top-[0.35em]' : size === 'md' ? 'right-1.5 top-1.5' : 'right-2 top-2'

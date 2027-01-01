@@ -281,7 +281,7 @@ function GridSwitcher({ store, onNewGrid, onToast }: Pick<Props, 'store' | 'onNe
                             <span className="block h-full rounded-full bg-accent" style={{ width: `${total ? (filled / total) * 100 : 0}%` }} />
                           </span>
                           <span className="text-[11px] tabular-nums text-muted">
-                            {filled}/{total}
+                            {filled}/{total} habits
                           </span>
                         </span>
                       </span>

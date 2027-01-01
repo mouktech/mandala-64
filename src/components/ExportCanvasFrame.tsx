@@ -59,14 +59,14 @@ function ExportTile({
   pad: number
   opts: ExportOptions
 }) {
-  const focus = opts.keepHighlights && cell.isFocus
-  const dim = opts.keepHighlights && opts.dimOthers && cell.kind === 'habit' && !cell.isFocus
+  const display = cell.text.trim()
+  const focus = opts.keepHighlights && cell.isFocus && display.length > 0
+  const dim = opts.keepHighlights && opts.dimOthers && cell.kind === 'habit' && !focus
   const cls = [
     'export-tile',
     cell.kind === 'center' ? 'tile-center' : cell.kind === 'pillar' ? 'tile-pillar' : '',
     focus ? 'tile-focus' : '',
   ].join(' ')
-  const display = cell.text.trim()
   return (
     <div
       className={cls}
@@ -485,9 +485,10 @@ function PhoneFocusOnlyFrame({ grid, opts, width, height }: { grid: MandalaGrid;
     const pillarTitle = grid.pillars[p].title.trim() || `Pillar ${p + 1}`
     for (let h = 0; h < grid.habitsPerPillar; h++) {
       const hb = grid.pillars[p].habits[h]
-      if (hb.isFocus) {
+      const text = hb.text.trim()
+      if (hb.isFocus && text.length > 0) {
         starred.push({
-          text: hb.text.trim() || `Habit ${h + 1}`,
+          text,
           pillar: pillarTitle,
         })
       }
@@ -668,11 +669,12 @@ function PhoneSinglePillarFrame({ grid, opts, width, height }: { grid: MandalaGr
   const pillar = grid.pillars[safeIdx]
   const pillarTitle = pillar.title.trim() || `Pillar ${safeIdx + 1}`
   const goalLabel = grid.centerGoal.trim() || grid.title
-  const habits = pillar.habits.slice(0, grid.habitsPerPillar)
+  const habits = pillar.habits.slice(0, grid.habitsPerPillar).filter((hb) => hb.text.trim().length > 0)
   const count = habits.length
   const habitFont = count <= 4 ? 54 : count <= 6 ? 48 : 44
   const rowPad = count <= 4 ? '44px 44px' : count <= 6 ? '34px 42px' : '26px 40px'
   const rowGap = count <= 5 ? 24 : 18
+  const isCompact = count <= 3
 
   return (
     <div
@@ -683,10 +685,11 @@ function PhoneSinglePillarFrame({ grid, opts, width, height }: { grid: MandalaGr
         left: 0,
         right: 0,
         bottom: 96,
-        padding: '0 88px',
+        padding: isCompact ? '0 88px 64px' : '0 88px',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
+        justifyContent: isCompact ? 'center' : 'flex-start',
         width,
         boxSizing: 'border-box',
       }}
@@ -727,73 +730,92 @@ function PhoneSinglePillarFrame({ grid, opts, width, height }: { grid: MandalaGr
         />
       </div>
 
-      {/* Crisp, full-width habit rows */}
-      <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: rowGap }}>
-        {habits.map((hb, i) => {
-          const isFocus = opts.keepHighlights && hb.isFocus
-          const isDim = opts.keepHighlights && opts.dimOthers && !hb.isFocus
-          const text = hb.text.trim()
-          return (
-            <div
-              key={hb.id}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 32,
-                padding: rowPad,
-                borderRadius: 24,
-                background: isFocus ? 'rgb(var(--accent) / var(--tint))' : 'rgb(var(--cell))',
-                border: isFocus ? '2.5px solid rgb(var(--accent))' : '2px solid rgb(var(--line))',
-                boxShadow: isFocus
-                  ? '0 0 28px rgb(var(--accent) / calc(var(--glow) * 0.75))'
-                  : '0 12px 30px -20px rgb(0 0 0 / 0.4)',
-                opacity: isDim ? 0.32 : 1,
-              }}
-            >
-              <span
-                style={{
-                  fontSize: 28,
-                  fontWeight: 800,
-                  fontVariantNumeric: 'tabular-nums',
-                  color: isFocus ? 'rgb(var(--accent))' : 'rgb(var(--muted))',
-                  width: 44,
-                  textAlign: 'right',
-                  flexShrink: 0,
-                }}
-              >
-                {String(i + 1).padStart(2, '0')}
-              </span>
+      {/* Crisp, full-width habit rows (empty habits filtered out) */}
+      {habits.length === 0 ? (
+        <div
+          style={{
+            width: '100%',
+            padding: '72px 60px',
+            borderRadius: 28,
+            border: '2px solid rgb(var(--line))',
+            background: 'rgb(var(--cell))',
+            textAlign: 'center',
+          }}
+        >
+          <div style={{ fontSize: 42, fontWeight: 700, color: 'rgb(var(--ink))', marginBottom: 18 }}>
+            No habits in this pillar yet
+          </div>
+          <div style={{ fontSize: 28, lineHeight: 1.45, color: 'rgb(var(--muted))' }}>
+            Add habits to “{pillarTitle}” to showcase them here.
+          </div>
+        </div>
+      ) : (
+        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: rowGap }}>
+          {habits.map((hb, i) => {
+            const text = hb.text.trim()
+            const isFocus = opts.keepHighlights && hb.isFocus && text.length > 0
+            const isDim = opts.keepHighlights && opts.dimOthers && !isFocus
+            return (
               <div
+                key={hb.id}
                 style={{
-                  flex: 1,
-                  minWidth: 0,
-                  fontSize: habitFont,
-                  fontWeight: isFocus ? 750 : 650,
-                  lineHeight: 1.18,
-                  letterSpacing: '-0.015em',
-                  color: text ? 'rgb(var(--ink))' : 'rgb(var(--muted))',
-                  opacity: text ? 1 : 0.45,
-                  overflowWrap: 'break-word',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 32,
+                  padding: rowPad,
+                  borderRadius: 24,
+                  background: isFocus ? 'rgb(var(--accent) / var(--tint))' : 'rgb(var(--cell))',
+                  border: isFocus ? '2.5px solid rgb(var(--accent))' : '2px solid rgb(var(--line))',
+                  boxShadow: isFocus
+                    ? '0 0 28px rgb(var(--accent) / calc(var(--glow) * 0.75))'
+                    : '0 12px 30px -20px rgb(0 0 0 / 0.4)',
+                  opacity: isDim ? 0.32 : 1,
                 }}
               >
-                {text || `Habit ${i + 1}`}
-              </div>
-              {isFocus && (
                 <span
                   style={{
-                    width: 18,
-                    height: 18,
-                    borderRadius: 999,
-                    background: 'rgb(var(--accent))',
-                    boxShadow: '0 0 16px rgb(var(--accent) / var(--glow))',
+                    fontSize: 28,
+                    fontWeight: 800,
+                    fontVariantNumeric: 'tabular-nums',
+                    color: isFocus ? 'rgb(var(--accent))' : 'rgb(var(--muted))',
+                    width: 44,
+                    textAlign: 'right',
                     flexShrink: 0,
                   }}
-                />
-              )}
-            </div>
-          )
-        })}
-      </div>
+                >
+                  {String(i + 1).padStart(2, '0')}
+                </span>
+                <div
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    fontSize: habitFont,
+                    fontWeight: isFocus ? 750 : 650,
+                    lineHeight: 1.18,
+                    letterSpacing: '-0.015em',
+                    color: 'rgb(var(--ink))',
+                    overflowWrap: 'break-word',
+                  }}
+                >
+                  {text}
+                </div>
+                {isFocus && (
+                  <span
+                    style={{
+                      width: 18,
+                      height: 18,
+                      borderRadius: 999,
+                      background: 'rgb(var(--accent))',
+                      boxShadow: '0 0 16px rgb(var(--accent) / var(--glow))',
+                      flexShrink: 0,
+                    }}
+                  />
+                )}
+              </div>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }
@@ -885,7 +907,7 @@ export function ExportCanvasFrame({ grid, format, ref, ...opts }: FrameProps) {
             Mandala · {grid.activePillarCount}×{grid.habitsPerPillar}
           </div>
           <div>
-            {filled}/{total} filled · {focusCount(grid)} focus
+            {filled}/{total} habits · {focusCount(grid)} focus
           </div>
         </div>
       </header>

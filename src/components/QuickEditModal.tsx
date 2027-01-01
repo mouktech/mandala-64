@@ -57,9 +57,13 @@ export function QuickEditModal({ cell, pillarTitle, suggestions = [], onSave, on
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     if (!cell) return
-    onSave(cell, draft.replace(/\n/g, ' ').trim(), isFocus)
+    const cleaned = draft.replace(/\n/g, ' ').trim()
+    onSave(cell, cleaned, cleaned.length > 0 ? isFocus : false)
     onClose()
   }
+
+  const hasText = draft.trim().length > 0
+  const effectiveFocus = hasText && isFocus
 
   return (
     <ModalShell
@@ -76,11 +80,7 @@ export function QuickEditModal({ cell, pillarTitle, suggestions = [], onSave, on
             <button
               type="button"
               id="quick-edit-zoom-btn"
-              onClick={() => {
-                const targetBlock = cell.block
-                onClose()
-                onZoomBlock(targetBlock)
-              }}
+              onClick={() => onZoomBlock(cell.block)}
               className="btn btn-outline mr-auto h-9 px-2.5 text-[12px]"
             >
               <Maximize2 className="h-3.5 w-3.5" />
@@ -119,7 +119,11 @@ export function QuickEditModal({ cell, pillarTitle, suggestions = [], onSave, on
               type="text"
               maxLength={80}
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value
+                setDraft(next)
+                if (!next.trim()) setIsFocus(false)
+              }}
               placeholder={cell.placeholder}
               className="field mt-2 py-3 text-[16px] leading-snug"
             />
@@ -129,31 +133,34 @@ export function QuickEditModal({ cell, pillarTitle, suggestions = [], onSave, on
             <button
               type="button"
               id="quick-edit-star-btn"
-              aria-pressed={isFocus}
-              onClick={() => setIsFocus((v) => !v)}
-              className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-3 text-left transition ${
-                isFocus
+              aria-pressed={effectiveFocus}
+              disabled={!hasText}
+              onClick={() => hasText && setIsFocus((v) => !v)}
+              className={`flex w-full items-center justify-between rounded-xl border px-3.5 py-3 text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                effectiveFocus
                   ? 'border-accent/60 bg-accent/10 text-accent'
                   : 'border-line bg-cell text-ink hover:border-block/60'
               }`}
             >
               <span className="flex items-center gap-2.5">
-                <Star className="h-4 w-4 shrink-0" fill={isFocus ? 'currentColor' : 'none'} />
+                <Star className="h-4 w-4 shrink-0" fill={effectiveFocus ? 'currentColor' : 'none'} />
                 <span>
                   <span className="block text-[13.5px] font-bold">
-                    {isFocus ? 'Starred as Focus Habit' : 'Star as Focus Habit'}
+                    {effectiveFocus ? 'Starred as Focus Habit' : 'Star as Focus Habit'}
                   </span>
                   <span className="block text-[11.5px] text-muted">
-                    Spotlights this habit on your chart & Focus lock screen
+                    {hasText
+                      ? 'Spotlights this habit on your chart & Focus lock screen'
+                      : 'Enter a habit first to star it'}
                   </span>
                 </span>
               </span>
               <span
                 className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                  isFocus ? 'bg-accent text-on-accent' : 'bg-surface text-muted'
+                  effectiveFocus ? 'bg-accent text-on-accent' : 'bg-surface text-muted'
                 }`}
               >
-                {isFocus ? 'ON' : 'OFF'}
+                {effectiveFocus ? 'ON' : 'OFF'}
               </span>
             </button>
           )}

@@ -72,6 +72,8 @@ export const EXAMPLE_TEMPLATES: Template[] = [
     gridTitle: '90-Day Fitness Sprint',
     centerGoal: 'Strongest Shape in 90 Days',
     isExample: true,
+    defaultPillars: 8,
+    defaultHabits: 8,
     pillars: [
       { title: 'Strength', habits: ['Lift 4× per week', 'Progressive overload', 'Log every set', 'Master the squat', 'Deadlift form check', 'Pull-ups daily', 'Core finisher 5m', 'Deload every 4 wks'] },
       { title: 'Cardio', habits: ['Run 3× per week', 'One interval session', 'Zone 2 for 40 min', '10k steps minimum', 'Bike to errands', 'Jump rope 5 min', 'Sunday long run', 'Track resting HR'] },
@@ -90,6 +92,8 @@ export const EXAMPLE_TEMPLATES: Template[] = [
     gridTitle: 'Career & Promotion',
     centerGoal: 'Promoted to Senior by Q4',
     isExample: true,
+    defaultPillars: 8,
+    defaultHabits: 8,
     pillars: [
       { title: 'Impact', habits: ['Own a key project', 'Ship one big win', 'Quantify results', 'Fix a team pain', 'Lead an incident', 'Propose a roadmap', 'Raise the bar', 'Finish what I start'] },
       { title: 'Skills', habits: ['Learn a key skill', 'Course 2h weekly', 'Read 1 book/month', 'Practice writing', 'System design study', 'Public speaking reps', 'Pair with experts', 'Teach to learn'] },
@@ -108,6 +112,8 @@ export const EXAMPLE_TEMPLATES: Template[] = [
     gridTitle: 'Ship a Side Project',
     centerGoal: 'Launch & Reach 100 Users',
     isExample: true,
+    defaultPillars: 8,
+    defaultHabits: 8,
     pillars: [
       { title: 'Build', habits: ['Code 1 hour daily', 'Scope an MVP', 'Ship weekly release', 'Write tests first', 'Kill feature creep', 'Daily commit streak', 'Fix bugs Fridays', 'Refactor monthly'] },
       { title: 'Customers', habits: ['Talk to 5 users', 'Define the persona', 'Join their forums', 'Record interviews', 'Map pain points', 'Validate pricing', 'Onboard by hand', 'Ask for referrals'] },
@@ -122,3 +128,21 @@ export const EXAMPLE_TEMPLATES: Template[] = [
 ]
 
 export const TEMPLATES: Template[] = [BLANK_TEMPLATE, ...EXAMPLE_TEMPLATES]
+
+/** Computes the native pillar/habit count of a template so loading an example never silently truncates. */
+export function getTemplateNativeSize(template: Template): { pillars: number; habits: number } {
+  if (!template.isExample) {
+    return { pillars: template.defaultPillars ?? 3, habits: template.defaultHabits ?? 3 }
+  }
+  const nonEmptyPillars = template.pillars.filter(
+    (p) => p.title.trim().length > 0 || p.habits.some((h) => h.trim().length > 0),
+  )
+  const maxHabits = nonEmptyPillars.reduce(
+    (max, p) => Math.max(max, p.habits.filter((h) => h.trim().length > 0).length),
+    0,
+  )
+  return {
+    pillars: Math.max(1, Math.min(8, template.defaultPillars ?? (nonEmptyPillars.length || 8))),
+    habits: Math.max(2, Math.min(8, template.defaultHabits ?? (maxHabits || 8))),
+  }
+}

@@ -108,10 +108,7 @@ export function AboutModal({ open, onClose, onOpenBackup, onToast }: Props) {
           <button
             type="button"
             id="about-backup-btn"
-            onClick={() => {
-              onClose()
-              onOpenBackup()
-            }}
+            onClick={onOpenBackup}
             className="btn btn-outline h-8 shrink-0 px-3 text-[12px]"
           >
             <HardDrive className="h-3.5 w-3.5 text-accent" />
